@@ -1,0 +1,40 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+AppPackages/
+BundleArtifacts/
+Generated Files/
+TestResults/
+*.appx
+*.appxbundle
+*.appxupload
+*.pdb
+*.ilk
+*.tlog
+*.log
+*.cache
+*.tmp
+*.bak
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.userprefs
+*.ncb
+*.aps
+*.VC.db
+*.VC.opendb
+*.ipch
+
+# NuGet / VS2015 project.json (restored on first build)
+packages/
+project.lock.json
+*.nuget.props
+*.nuget.targets
+
+# UWP temporary signing keys
+*.pfx
+*.cer
