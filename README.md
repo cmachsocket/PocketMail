@@ -150,6 +150,7 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
 - **VS2015 实际构建与部署已验证**（本机安装了 Visual Studio 2015 Update 3 / MSBuild 14.0 / Windows 10 SDK 14393）：
   - MSBuild 14 构建 `Debug|x86`、`Debug|ARM`（.NET Native）、`Release|ARM`（.NET Native）均编译成功；命令行直接打包时仅因未配置签名证书而停在 APPX0101（IDE 部署使用布局注册，不需要签名）。
   - VS2015 IDE 将 `Debug|x86` 部署到「本地计算机」运行；将 `Debug|ARM` 部署到 USB 连接的 Lumia 950（Windows 10 Mobile）运行，调试器保持"正在运行"且不再出现 `0xc0000135`。此前 `Release|ARM`（.NET Native）也已在真机上确认可以进入首屏。
+  - **真机普通方式启动验证（Lumia 950，Windows 10 Mobile 15254.603 ARM）**：通过手机 Device Portal 的 `POST /api/taskmanager/app` 不带调试器启动已安装的「轻邮」，`/api/resourcemanager/processes` 观察到 `PocketMail.exe` 持续运行 20 秒以上（工作集约 44.5 MB、私有工作集约 7.4 MB、CPU 0%），`/api/debug/dump/usermode/dumps` 返回 `{"CrashDumps": []}`，随后用 `DELETE /api/taskmanager/app` 正常结束进程。说明 ARM 的 .NET Native 包可以在该机（15254.603）上脱离调试器独立启动并稳定驻留。
   - **真实 UI 流程走查（本地 x86 + 假服务器，全程截图核对）**：
     - 首次启动直接显示「账户设置」；输入 `someone@163.com` 自动填入 `imap.163.com:993` / `smtp.163.com:465`；切换到「QQ 邮箱」预设自动变为 `imap.qq.com:993` / `smtp.qq.com:465`；再改为手动配置 `127.0.0.1:14300` / `25250`（不加密）→ 登录并保存；
     - 收件箱显示 5 封邮件（未读加粗 / 未读色条 / 星标 / 已读变淡 / 发件人首字头像 / 日期）；侧栏可切换「已发送」「草稿箱」「已删除」等文件夹；
@@ -184,7 +185,7 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
 - 不支持在服务器端更新已有草稿（每次保存都会追加一条新草稿）。
 - 大附件会整体载入内存；发送/保存超大附件可能受手机内存限制。
 - HTML 超过约 150 万字符时退回纯文本显示（`WebView.NavigateToString` 有大小限制）。
-- 真机上只验证了 ARM 构建的启动与首屏；附件选择/保存（`FileOpenPicker` / `FileSavePicker`）、`PasswordVault`、系统返回键、真实服务商的 SSL/TLS 登录等尚未在真机上逐项点测。`Debug|ARM` 首次生成需 1–2 分钟（.NET Native）。
+- 真机上已验证 ARM 构建（.NET Native）通过调试器和 Device Portal 普通方式都能启动并稳定运行；但受限于无法远程操作手机屏幕，尚未在真机上实际填写服务商授权码完成登录/收发，附件选择/保存（`FileOpenPicker` / `FileSavePicker`）、系统返回键、真实服务商的 SSL/TLS 登录等也未逐项点测。`Debug|ARM` 首次生成需 1–2 分钟（.NET Native）。
 
 ## Git
 
