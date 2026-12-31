@@ -1,0 +1,196 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x86</Platform>
+    <ProjectGuid>{7C1B4E6A-2F5D-4A8B-9E3C-5D6F7A8B9C0D}</ProjectGuid>
+    <OutputType>AppContainerExe</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>PocketMail</RootNamespace>
+    <AssemblyName>PocketMail</AssemblyName>
+    <DefaultLanguage>zh-CN</DefaultLanguage>
+    <TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>
+    <!--
+      Visual Studio 2015 (MSBuild 14) uses the Windows 10 Anniversary SDK (10.0.14393.0).
+      Newer MSBuild versions can still compile this project against the Windows 11 SDK using the
+      PackageReference items further below; Visual Studio 2015 ignores those items and restores
+      the same packages from project.json (NuGet 3.x / project.json workflow).
+    -->
+    <TargetPlatformVersion Condition="'$(VisualStudioVersion)' == '14.0'">10.0.14393.0</TargetPlatformVersion>
+    <TargetPlatformVersion Condition="'$(VisualStudioVersion)' != '14.0'">10.0.26100.0</TargetPlatformVersion>
+    <TargetPlatformMinVersion>10.0.10586.0</TargetPlatformMinVersion>
+    <MinimumVisualStudioVersion>14</MinimumVisualStudioVersion>
+    <FileAlignment>512</FileAlignment>
+    <ProjectTypeGuids>{A5A43C5B-DE2A-4C0C-9213-0A381AF9435A};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <WindowsXamlEnableOverview>true</WindowsXamlEnableOverview>
+    <EnableDotNetNativeCompatibleProfile>true</EnableDotNetNativeCompatibleProfile>
+    <!-- C# 6 only: this is the compiler version shipped with Visual Studio 2015. -->
+    <LangVersion>6</LangVersion>
+    <!-- Only used by newer NuGet (PackageReference) restore; ignored by Visual Studio 2015. -->
+    <RuntimeIdentifiers>win10;win10-x86;win10-x64;win10-arm;win10-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <!-- Debug configurations -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x86'">
+    <PlatformTarget>x86</PlatformTarget>
+    <OutputPath>bin\x86\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
+    <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-x86</RuntimeIdentifier>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'">
+    <PlatformTarget>x64</PlatformTarget>
+    <OutputPath>bin\x64\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
+    <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|ARM'">
+    <PlatformTarget>ARM</PlatformTarget>
+    <OutputPath>bin\ARM\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
+    <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-arm</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <!-- Release configurations (.NET Native tool chain, as in the Visual Studio 2015 UWP template) -->
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x86'">
+    <PlatformTarget>x86</PlatformTarget>
+    <OutputPath>bin\x86\Release\</OutputPath>
+    <DefineConstants>TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
+    <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-x86</RuntimeIdentifier>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'">
+    <PlatformTarget>x64</PlatformTarget>
+    <OutputPath>bin\x64\Release\</OutputPath>
+    <DefineConstants>TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
+    <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|ARM'">
+    <PlatformTarget>ARM</PlatformTarget>
+    <OutputPath>bin\ARM\Release\</OutputPath>
+    <DefineConstants>TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
+    <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-arm</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="App.xaml.cs" />
+    <Compile Include="AccountPage.xaml.cs" />
+    <Compile Include="ComposePage.xaml.cs" />
+    <Compile Include="MainPage.xaml.cs" />
+    <Compile Include="MessagePage.xaml.cs" />
+    <Compile Include="Common\ErrorText.cs" />
+    <Compile Include="Common\ObservableObject.cs" />
+    <Compile Include="Common\UiFormat.cs" />
+    <Compile Include="Models\MailAccount.cs" />
+    <Compile Include="Models\MailFolder.cs" />
+    <Compile Include="Models\UiModels.cs" />
+    <Compile Include="Protocol\BufferedTransport.cs" />
+    <Compile Include="Protocol\ComposeFactory.cs" />
+    <Compile Include="Protocol\IMailTransport.cs" />
+    <Compile Include="Protocol\ImapClient.cs" />
+    <Compile Include="Protocol\ImapModels.cs" />
+    <Compile Include="Protocol\ImapUtf7.cs" />
+    <Compile Include="Protocol\MailExceptions.cs" />
+    <Compile Include="Protocol\MimeBuilder.cs" />
+    <Compile Include="Protocol\MimeHeaders.cs" />
+    <Compile Include="Protocol\MimeModels.cs" />
+    <Compile Include="Protocol\MimeParser.cs" />
+    <Compile Include="Protocol\SmtpClient.cs" />
+    <Compile Include="Protocol\TextUtil.cs" />
+    <Compile Include="Services\AccountStore.cs" />
+    <Compile Include="Services\MailSession.cs" />
+    <Compile Include="Services\ServerPresets.cs" />
+    <Compile Include="Services\SocketTransport.cs" />
+    <Compile Include="ViewModels\MainViewModel.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ApplicationDefinition Include="App.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </ApplicationDefinition>
+    <Page Include="AccountPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="ComposePage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="MainPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="MessagePage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AppxManifest Include="Package.appxmanifest">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\Square44x44Logo.png" />
+    <Content Include="Assets\Square71x71Logo.png" />
+    <Content Include="Assets\Square150x150Logo.png" />
+    <Content Include="Assets\Wide310x150Logo.png" />
+    <Content Include="Assets\SplashScreen.png" />
+    <Content Include="Assets\StoreLogo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PRIResource Include="Strings\zh-CN\Resources.resw" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="project.json" />
+  </ItemGroup>
+
+  <!--
+    PackageReference is understood by MSBuild 15+ / NuGet 4+ only. Visual Studio 2015 (VisualStudioVersion 14.0)
+    skips this item group and restores Microsoft.NETCore.UniversalWindowsPlatform and
+    System.Text.Encoding.CodePages from project.json instead.
+  -->
+  <ItemGroup Condition="'$(VisualStudioVersion)' != '14.0'">
+    <PackageReference Include="Microsoft.NETCore.UniversalWindowsPlatform">
+      <Version>5.1.0</Version>
+    </PackageReference>
+    <PackageReference Include="System.Text.Encoding.CodePages">
+      <Version>4.0.0</Version>
+    </PackageReference>
+  </ItemGroup>
+
+  <Import Project="$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets" />
+</Project>

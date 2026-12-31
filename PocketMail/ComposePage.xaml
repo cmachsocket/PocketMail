@@ -1,0 +1,87 @@
+﻿<Page
+    x:Class="PocketMail.ComposePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: cancel | title | save draft | send -->
+        <Grid Grid.Row="0" Style="{StaticResource HeaderBarStyle}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" x:Name="BackButton" Style="{StaticResource HeaderGlyphButtonStyle}" Content="&#xE711;"
+                    Click="OnCancelClick" AutomationProperties.Name="取消" />
+            <TextBlock Grid.Column="1" Style="{StaticResource HeaderTitleStyle}" Text="写邮件" />
+            <Button Grid.Column="2" x:Name="SaveButton" Style="{StaticResource HeaderGlyphButtonStyle}" Content="&#xE74E;"
+                    Click="OnSaveDraftClick" AutomationProperties.Name="存草稿" />
+            <Button Grid.Column="3" x:Name="SendButton" Style="{StaticResource HeaderGlyphButtonStyle}" Content="&#xE724;"
+                    Click="OnSendClick" AutomationProperties.Name="发送" />
+        </Grid>
+
+        <!-- Form -->
+        <ScrollViewer Grid.Row="1" x:Name="FormScroll" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="16,6,16,28" MaxWidth="720" HorizontalAlignment="Stretch">
+                <TextBlock x:Name="FromLineText" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+
+                <Border x:Name="ErrorPanel" Visibility="Collapsed" CornerRadius="6" Padding="12,10" Margin="0,10,0,0"
+                        Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
+                    <TextBlock x:Name="ErrorTextBlock" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
+                </Border>
+
+                <TextBlock Text="收件人" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="ToBox" PlaceholderText="多个收件人用逗号或分号分隔" InputScope="EmailSmtpAddress"
+                         TextWrapping="NoWrap" AcceptsReturn="False" />
+
+                <TextBlock Text="抄送（可选）" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="CcBox" PlaceholderText="抄送地址" InputScope="EmailSmtpAddress"
+                         TextWrapping="NoWrap" AcceptsReturn="False" />
+
+                <TextBlock Text="密送（可选）" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="BccBox" PlaceholderText="密送地址" InputScope="EmailSmtpAddress"
+                         TextWrapping="NoWrap" AcceptsReturn="False" />
+
+                <TextBlock Text="主题" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="SubjectBox" PlaceholderText="邮件主题" TextWrapping="NoWrap" AcceptsReturn="False" />
+
+                <TextBlock Text="正文" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="BodyBox" PlaceholderText="在这里输入邮件正文…" TextWrapping="Wrap" AcceptsReturn="True"
+                         MinHeight="180" MaxHeight="420" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+
+                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                    <Button x:Name="AddAttachmentButton" Click="OnAddAttachmentClick" Padding="10,6">
+                        <StackPanel Orientation="Horizontal">
+                            <FontIcon Glyph="&#xE723;" FontSize="15" />
+                            <TextBlock Text="添加附件" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="AttachmentSummaryText" VerticalAlignment="Center" FontSize="12" Margin="10,0,0,0"
+                               Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+                </StackPanel>
+
+                <StackPanel x:Name="AttachmentPanel" Margin="0,6,0,0" />
+
+                <TextBlock Text="附件最多 10 个，单个不超过 20 MB，总计不超过 25 MB。" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Sending / saving overlay -->
+        <Grid Grid.Row="0" Grid.RowSpan="2" x:Name="SendingOverlay" Visibility="Collapsed" Background="#99000000">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ProgressRing x:Name="SendingRing" IsActive="False" Width="40" Height="40" Foreground="White" />
+                <TextBlock x:Name="SendingText" Text="正在发送…" FontSize="15" Foreground="White" Margin="0,12,0,0"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Page>

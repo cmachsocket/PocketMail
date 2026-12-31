@@ -1,0 +1,120 @@
+﻿<Page
+    x:Class="PocketMail.AccountPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Style="{StaticResource HeaderBarStyle}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" x:Name="BackButton" Style="{StaticResource HeaderGlyphButtonStyle}" Content="&#xE72B;"
+                    Click="OnBackClick" AutomationProperties.Name="返回" Visibility="Collapsed" />
+            <TextBlock Grid.Column="1" Style="{StaticResource HeaderTitleStyle}" Text="账户设置" />
+        </Grid>
+
+        <!-- Form -->
+        <ScrollViewer Grid.Row="1" x:Name="FormScroll" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="20,10,20,30" MaxWidth="560" HorizontalAlignment="Stretch">
+                <TextBlock FontSize="13" TextWrapping="Wrap" Margin="0,4,0,6"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="填写邮箱账户信息。首次使用建议先登录邮箱网页版，开启 IMAP/SMTP 服务并获取授权码。" />
+
+                <TextBlock Text="邮箱地址" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="EmailBox" PlaceholderText="name@example.com" InputScope="EmailSmtpAddress"
+                         TextWrapping="NoWrap" AcceptsReturn="False" TextChanged="OnEmailTextChanged" />
+
+                <TextBlock Text="发件人名称" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="DisplayNameBox" PlaceholderText="例如：张三（可选）" />
+
+                <TextBlock Text="密码 / 授权码" Style="{StaticResource FieldLabelStyle}" />
+                <PasswordBox x:Name="PasswordInput" PlaceholderText="邮箱密码或客户端授权码" />
+                <TextBlock x:Name="PasswordHintText" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="QQ、163、126 等邮箱请填写网页版设置中生成的「授权码」，而不是邮箱登录密码。" />
+
+                <TextBlock Text="邮箱服务商" Style="{StaticResource FieldLabelStyle}" />
+                <ComboBox x:Name="PresetBox" HorizontalAlignment="Stretch" SelectionChanged="OnPresetChanged"
+                          DisplayMemberPath="Title" />
+
+                <CheckBox x:Name="ManualCheckBox" Content="手动配置服务器" Margin="0,14,0,0"
+                          Checked="OnManualChanged" Unchecked="OnManualChanged" />
+
+                <!-- Advanced server settings (shown when manual configuration is enabled) -->
+                <StackPanel x:Name="ServerPanel" Visibility="Collapsed">
+                    <TextBlock Text="IMAP 收件服务器" Style="{StaticResource FieldLabelStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="92" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="ImapHostBox" PlaceholderText="imap.example.com" />
+                        <TextBox Grid.Column="1" x:Name="ImapPortBox" Margin="8,0,0,0" PlaceholderText="993"
+                                 InputScope="Number" MaxLength="5" />
+                    </Grid>
+                    <ComboBox x:Name="ImapSecurityBox" HorizontalAlignment="Stretch" Margin="0,8,0,0" SelectedIndex="0">
+                        <ComboBoxItem Content="SSL/TLS 加密（推荐）" />
+                        <ComboBoxItem Content="STARTTLS" />
+                        <ComboBoxItem Content="不加密（不推荐）" />
+                    </ComboBox>
+
+                    <TextBlock Text="SMTP 发件服务器" Style="{StaticResource FieldLabelStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="92" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="SmtpHostBox" PlaceholderText="smtp.example.com" />
+                        <TextBox Grid.Column="1" x:Name="SmtpPortBox" Margin="8,0,0,0" PlaceholderText="465"
+                                 InputScope="Number" MaxLength="5" />
+                    </Grid>
+                    <ComboBox x:Name="SmtpSecurityBox" HorizontalAlignment="Stretch" Margin="0,8,0,0" SelectedIndex="0">
+                        <ComboBoxItem Content="SSL/TLS 加密（推荐）" />
+                        <ComboBoxItem Content="STARTTLS（587 端口常用）" />
+                        <ComboBoxItem Content="不加密（不推荐）" />
+                    </ComboBox>
+
+                    <TextBlock Text="登录用户名（留空则使用邮箱地址）" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox x:Name="UserNameBox" PlaceholderText="通常与邮箱地址相同" />
+
+                    <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"
+                               Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                               Text="提示：QQ 邮箱与网易邮箱的 SMTP 常用 465 端口（SSL/TLS），Outlook、Gmail、iCloud 的 SMTP 常用 587 端口（STARTTLS）。如果不确定，请到邮箱服务商官网的帮助页面查询 IMAP/SMTP 设置。" />
+                </StackPanel>
+
+                <!-- Inline error -->
+                <Border x:Name="ErrorPanel" Visibility="Collapsed" CornerRadius="6" Padding="12,10" Margin="0,14,0,0"
+                        Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
+                    <TextBlock x:Name="ErrorTextBlock" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
+                </Border>
+
+                <!-- Save / login -->
+                <Button x:Name="SaveButton" Click="OnSaveClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Margin="0,18,0,0" Padding="0,10" BorderThickness="0" Foreground="White"
+                        Background="{ThemeResource SystemControlBackgroundAccentBrush}" Content="登录并保存" />
+
+                <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Orientation="Horizontal" Margin="0,12,0,0">
+                    <ProgressRing x:Name="SaveProgressRing" IsActive="False" Width="24" Height="24" />
+                    <TextBlock x:Name="ProgressText" Text="正在连接邮箱服务器…" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontSize="13" Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+                </StackPanel>
+
+                <Button x:Name="RemoveButton" Content="移除已保存的账户" Click="OnRemoveClick" Visibility="Collapsed"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,10,0,0" Padding="0,8"
+                        Background="Transparent" />
+
+                <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,14,0,0"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="说明：本应用通过 IMAP/SMTP 使用邮箱地址和密码（或授权码）登录，不支持 OAuth 网页授权。如果服务商已停用密码登录（例如部分 Gmail、Outlook 账户），请改用仍支持授权码登录的邮箱。" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

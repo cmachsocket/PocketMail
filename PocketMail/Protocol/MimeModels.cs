@@ -51,7 +51,7 @@ namespace PocketMail.Protocol
 
         public long Size
         {
-            get { return Data == null ? 0L : Data.LongLength; }
+            get { return Data == null ? 0L : (long)Data.Length; }
         }
     }
 
