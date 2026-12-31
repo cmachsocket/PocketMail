@@ -70,7 +70,7 @@
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 配对 403 ★ | PIN 过期、大小写错误、用了旧 PIN（`PIN.txt` 旧值） | 请用户从手机当前 Pair 界面给新 PIN，立即 POST；每次 Pair 都会变 |
+| 配对 403 ★ | PIN 过期、大小写错误、用了旧 PIN（历史记录里的旧值） | 请用户从手机当前 Pair 界面给新 PIN，立即 POST；每次 Pair 都会变 |
 | 配对 411 | POST 无 body/Content-Length | `curl --data-binary "@empty.bin"`（先建 0 字节文件） |
 | API 返回 307 到 `/authenticate.htm` | 未带/过期的 WMID cookie | 重新配对；确认每条请求 `-b <jar>` |
 | 非 GET 返回 403/CSRF 错误 | 缺少/错误的 `X-CSRF-Token` | `GET /` 刷新 cookie，读取 jar 中 `CSRF-Token` 值放入头 |

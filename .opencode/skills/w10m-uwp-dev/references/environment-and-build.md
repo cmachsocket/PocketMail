@@ -174,7 +174,7 @@ VS2015 的模态对话框是 Win32 `#32770` 窗口，**不是 UIA 树的子节�
 - 开发者模式 + 设备发现 + Device Portal 打开；USB 连接后 `IpOverUsbSvc` 监听 `127.0.0.1:10080`
   （HTTP 307 → `https://127.0.0.1:10443`，不同系统组件端口不同）。
 - VS2015 目标选设备/ARM 部署；`Debug|ARM` 必须已切到 .NET Native（否则 0xc0000135）。
-- 手机 Wi-Fi 的 IP 用设备 Portal 或路由器查（本机实测 `192.168.2.6`，以现场为准）；Portal 地址 `https://<phone-ip>`，
+- 手机 Wi-Fi 的 IP 用设备 Portal 或路由器查（本机实测 `192.168.1.50`，以现场为准）；Portal 地址 `https://<phone-ip>`，
   自签证书，用 `curl -k`。
 - **不要长时间点亮屏幕**（AMOLED 烧屏）；Portal 配对后不依赖屏幕常亮。
 - 手机型号/OS 版本以 `GET /api/os/info` 与 `/api/os/devicefamily` 的实时返回为准，不要写死在代码/报告里。

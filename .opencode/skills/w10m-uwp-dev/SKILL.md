@@ -114,6 +114,19 @@ More details and extra pitfalls: `references/pitfalls.md`.
 - `scripts/device-portal.ps1` — pair, info, packages, processes, launch, watch, stop, dumps via curl + cookie jar.
 - `scripts/ui-automation-helpers.ps1` — DPI-aware UWP UI automation helpers (UIA + read-only clicks + screenshots).
 - `templates/` — dual-mode csproj, project.json, Package.appxmanifest, Default.rd.xml, resw, first-page routing snippet, sln.
+- `tests/Invoke-SkillTests.ps1` — self-contained unit tests for this skill's scripts, templates and integrity.
 
 Use the scripts from the skill directory (paths are relative to this `SKILL.md`); do not copy them into
 the target repo unless the user asks for that.
+
+## Testing this skill
+
+After editing any script, template or this file, run the skill's own unit tests from the skill directory:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\Invoke-SkillTests.ps1
+```
+
+They need only Windows PowerShell 5.1 — no Pester, network, phone or VS2015 (host-dependent checks adapt).
+Exit code 0 means every test passed; use `-Filter <regex>` to run a subset. The same suite runs in the
+repository's GitHub Actions workflow (`skill-tests`).

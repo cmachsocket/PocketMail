@@ -8,7 +8,7 @@
 ## 1. 地址与前提
 
 - 手机端开启：设置 → 更新和安全 → 开发者选项 → 开发人员模式 + 设备发现 + Device Portal（按提示重启）。
-- **Wi-Fi 访问**：`https://<手机IP>`（自签证书，`curl -k`）。实测 `https://192.168.2.6` 可配对成功（IP 以现场为准）。
+- **Wi-Fi 访问**：`https://<手机IP>`（自签证书，`curl -k`）。实测 `https://192.168.1.50` 可配对成功（IP 以现场为准）。
 - **USB 访问**：`IpOverUsbSvc` 在本机监听 `127.0.0.1:10080`，HTTP 307 重定向到 `https://127.0.0.1:10443`。
   实测端口可达，但**配对请求返回 403**；优先用 Wi-Fi。
 - 需要与手机同一网段、无客户端隔离；手机熄屏/锁屏后 Wi-Fi Portal 可能断开（保持充电、屏幕短时点亮即可，不要长时间亮屏以免 AMOLED 烧屏）。
@@ -18,13 +18,13 @@
 
 ## 2. 配对流程（PIN）
 
-1. 在手机上打开 Device Portal 的 **Pair（配对）** 页面，页面会显示一个 6 位、**区分大小写、字母数字混合**的 PIN（如 `d4W9w7`）。
+1. 在手机上打开 Device Portal 的 **Pair（配对）** 页面，页面会显示一个 6 位、**区分大小写、字母数字混合**的 PIN（如 `Ab3xY9`）。
    每次点 Pair 都会变，且会过期。
-2. **必须由用户实时提供当前 PIN**。不要复用 `PIN.txt` 或历史值——旧 PIN 会得到 `403`。
+2. **必须由用户实时提供当前 PIN**。不要复用历史记录里的旧值——旧 PIN 会得到 `403`。
 3. 客户端流程（curl 版）：
 
 ```powershell
-$phone = '192.168.2.6'; $pin = '<current pin>'; $jar = "$env:TEMP\w10m-<phone>.cookies.txt"
+$phone = '192.168.1.50'; $pin = '<current pin>'; $jar = "$env:TEMP\w10m-<phone>.cookies.txt"
 $empty = "$env:TEMP\opencode\empty.bin"; if (!(Test-Path $empty)) { [IO.File]::WriteAllBytes($empty, @()) }
 
 # 1) 取得 CSRF-Token cookie

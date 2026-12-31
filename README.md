@@ -195,8 +195,17 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
 - **脚本与模板**（`scripts/`、`templates/`）：
   - `probe-environment.ps1`（环境体检）、`ensure-utf8-bom.ps1`（BOM 检查/修复）、`build-vs2015.ps1`（MSBuild 14/现代 MSBuild 包装，区分 APPX0101 与真实错误）、`device-portal.ps1`（pair/info/packages/processes/launch/watch/stop/dumps）、`ui-automation-helpers.ps1`（DPI 感知 UIA 辅助函数）；
   - `UwpApp.csproj.template`、`project.json`、`Package.appxmanifest.template`、`Default.rd.xml`、`Resources.resw.template`、`app-first-page-routing.cs.txt`、`App.sln.template`。
+- **单元测试**（`tests/Invoke-SkillTests.ps1`）：自包含测试运行器，不依赖 Pester、网络、手机或 VS2015（宿主机相关的断言自动适配），共 15 个测试 / 80+ 断言，覆盖：
+  - `ensure-utf8-bom.ps1`：补 BOM、`-Check` 退出码与不改文件、`-Quiet`、忽略 `.md`、排除 `bin/`/`obj/`、跳过 UTF-16；
+  - `probe-environment.ps1`：退出码与报告结构（VS2015 存在时要求 PASS）；
+  - `build-vs2015.ps1`：参数错误路径、MsBuild 参数组合（`-Rebuild`/`-Modern`）、`Get-BuildDiagnostics` 对 CS 错误、`MakeAppx : error :`、`APPX0101`、`APPX4001` 的分类；
+  - `device-portal.ps1`：Netscape cookie jar 解析（含 `#HttpOnly_`）、`Get-CookieValue`、Base64 + URL 转义、CLI 参数校验（无网络请求）；
+  - `ui-automation-helpers.ps1`：加载、函数/原生类型齐全、无对话框时不抛异常；
+  - Skill 完整性：`SKILL.md` frontmatter 与引用路径存在、全部 `.ps1` 带 BOM、模板替换 token 后 XML/JSON 合法、csproj 模板 `Debug|ARM` 使用 .NET Native、`Debug|x86` 不使用、模板不含本次会话的真实 PIN/IP/cookie 文件名。
+  - 运行方式（Windows PowerShell 5.1）：`powershell -NoProfile -ExecutionPolicy Bypass -File .opencode\skills\w10m-uwp-dev\tests\Invoke-SkillTests.ps1`（加 `-Filter portal` 等可只跑子集）；本机结果：**15 passed, 0 failed, 0 skipped**。
+  - GitHub Actions：`.github/workflows/skill-tests.yml` 在 `windows-latest` 上每次 push / PR 运行同一套测试。
 - **使用方式**：新开 w10m / VS2015 UWP 任务时直接说需求即可触发该 skill（或让 AI “读取 w10m-uwp-dev skill”）；第一步运行 `scripts/probe-environment.ps1`，之后严格按 `references/workflow.md` 的阶段门推进。
-- **本仓库内的脚本验证记录**（Windows PowerShell 5.1 实跑）：`probe-environment.ps1` 语法解析通过、运行 0 FAIL；`build-vs2015.ps1` 用 VS2015 构建 `Debug|x86`（`-Rebuild`，仅剩预期的 APPX0101 签名错误）与 `Debug|ARM`（.NET Native，仅 APPX0101），并用现代 MSBuild 18 构建 `Debug|x86`（0 警告 0 错误）；`ensure-utf8-bom.ps1 -Check` 12/12 通过；`ui-automation-helpers.ps1` 可正常加载；`device-portal.ps1` 在手机当前不可达时返回明确错误与退出码 1。另外记录了 CLI 增量构建遗留 `MakeAppx` 映射错误时用 `-Rebuild` 复现稳定结果的注意事项。
+- **本仓库内的脚本验证记录**（Windows PowerShell 5.1 实跑）：`probe-environment.ps1` 语法解析通过、运行 0 FAIL；`build-vs2015.ps1` 用 VS2015 构建 `Debug|x86`（`-Rebuild`，仅剩预期的 APPX0101 签名错误）与 `Debug|ARM`（.NET Native，仅 APPX0101），并用现代 MSBuild 18 构建 `Debug|x86`（0 警告 0 错误）；`ensure-utf8-bom.ps1 -Check` 通过；`ui-automation-helpers.ps1` 可正常加载；`device-portal.ps1` 在手机当前不可达时返回明确错误与退出码 1。另外记录了 CLI 增量构建遗留 `MakeAppx` 映射错误时用 `-Rebuild` 复现稳定结果的注意事项。
 
 ## 已知限制
 
@@ -211,7 +220,7 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
 
 ## Git
 
-仓库位于 `C:\Users\cmach_socket\source\repos\PocketMail`（分支 `main`），提交历史可用 `git log --oneline` 查看。
+仓库位于 `C:\Users\cmach_socket\source\repos\PocketMail`（分支 `main`），GitHub 远程：`https://github.com/cmachsocket/PocketMail`，提交历史可用 `git log --oneline` 查看。
 
 - `bin/`、`obj/`、`AppPackages/`、`.vs/`、`packages/`、`project.lock.json`、`*.pfx` 等生成物已在 `.gitignore` 中忽略。
 - `tests/ProtocolTests` 的桌面测试不属于 VS2015 解决方案，但建议与源码一同提交。

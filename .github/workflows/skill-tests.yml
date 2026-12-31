@@ -1,0 +1,20 @@
+name: Skill tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  skill-tests:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run w10m-uwp-dev skill unit tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          & .\.opencode\skills\w10m-uwp-dev\tests\Invoke-SkillTests.ps1

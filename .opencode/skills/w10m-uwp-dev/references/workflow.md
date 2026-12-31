@@ -167,11 +167,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-vs2015.ps1 -Pr
 
 ## Phase 7 — Device Portal 验证（Gate 7）
 
-**前提**：手机已连 Wi-Fi（或 USB 反向端口），Device Portal 开启。**当前 PIN 必须由用户在手机“配对”界面实时提供**（6 位、区分大小写、每次弹出不同、会过期）；不要复用 `PIN.txt` 里的旧值。
+**前提**：手机已连 Wi-Fi（或 USB 反向端口），Device Portal 开启。**当前 PIN 必须由用户在手机“配对”界面实时提供**（6 位、区分大小写、每次弹出不同、会过期）；不要复用历史记录里的旧值。
 
 ```powershell
-# 1) 配对（Wi-Fi，假设手机 IP 192.168.2.6；PIN 用用户刚给的）
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/device-portal.ps1 -Action pair -Phone 192.168.2.6 -Pin <当前PIN>
+# 1) 配对（Wi-Fi，假设手机 IP 192.168.1.50；PIN 用用户刚给的）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/device-portal.ps1 -Action pair -Phone 192.168.1.50 -Pin <当前PIN>
 # 2) 基本信息
 ... -Action info
 # 3) 查找应用

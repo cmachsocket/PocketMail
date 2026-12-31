@@ -17,7 +17,7 @@
   pair | info | packages | processes | launch | watch | stop | dumps
 
 .PARAMETER Phone
-  Phone IP/host for Wi-Fi portal (e.g. 192.168.2.6). Required for every action.
+  Phone IP/host for Wi-Fi portal (e.g. 192.168.1.50). Required for every action.
 
 .PARAMETER Pin
   Current Pair PIN (pair action only).
@@ -42,25 +42,22 @@
   Watch poll interval (default 1000).
 
 .EXAMPLE
-  .\device-portal.ps1 -Action pair -Phone 192.168.2.6 -Pin d4W9w7
+  .\device-portal.ps1 -Action pair -Phone 192.168.1.50 -Pin Ab3xY9
 
 .EXAMPLE
-  .\device-portal.ps1 -Action info -Phone 192.168.2.6
+  .\device-portal.ps1 -Action info -Phone 192.168.1.50
 
 .EXAMPLE
-  .\device-portal.ps1 -Action launch -Phone 192.168.2.6 -AppId 'App_2n7kbm4x0d6ng!App'
+  .\device-portal.ps1 -Action launch -Phone 192.168.1.50 -AppId 'App_2n7kbm4x0d6ng!App'
 
 .EXAMPLE
-  .\device-portal.ps1 -Action watch -Phone 192.168.2.6 -Filter PocketMail -Seconds 20
+  .\device-portal.ps1 -Action watch -Phone 192.168.1.50 -Filter PocketMail -Seconds 20
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [ValidateSet('pair', 'info', 'packages', 'processes', 'launch', 'watch', 'stop', 'dumps')]
-    [string]$Action,
+    [string]$Action = '',
 
-    [Parameter(Mandatory = $true)]
-    [string]$Phone,
+    [string]$Phone = '',
 
     [string]$Pin = '',
 
@@ -79,34 +76,47 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ($Seconds -lt 1) { $Seconds = 1 }
-if ($IntervalMs -lt 200) { $IntervalMs = 200 }
-
-$curl = Get-Command curl.exe -ErrorAction SilentlyContinue
-if (-not $curl) {
-    Write-Output 'ERROR: curl.exe not found (Windows 10 1803+ ships it). Cannot continue.'
-    exit 2
+function ConvertTo-Base64Text {
+    param([string]$Text)
+    return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Text))
 }
 
-$tmpDir = Join-Path $env:TEMP 'opencode'
-if (-not (Test-Path -LiteralPath $tmpDir)) { [void](New-Item -ItemType Directory -Path $tmpDir -Force) }
-$emptyFile = Join-Path $tmpDir 'empty.bin'
-if (-not (Test-Path -LiteralPath $emptyFile)) { [IO.File]::WriteAllBytes($emptyFile, @()) }
-elseif ((Get-Item -LiteralPath $emptyFile).Length -ne 0) { [IO.File]::WriteAllBytes($emptyFile, @()) }
+function ConvertTo-Base64UrlArgument {
+    param([string]$Text)
+    return [Uri]::EscapeDataString((ConvertTo-Base64Text -Text $Text))
+}
 
-$hostForFile = ($Phone -replace '[^\w\.-]', '_')
-if (-not $Jar) { $Jar = Join-Path $env:TEMP ("w10m-portal-{0}.cookies.txt" -f $hostForFile) }
-$base = "https://$Phone"
+function Read-PortalCookieJar {
+    # Pure Netscape cookie-jar parser. Returns objects: Name, Value, Domain, Path, Secure, HttpOnly.
+    param([string]$JarPath)
+    $cookies = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $JarPath)) { return $cookies.ToArray() }
+    foreach ($line in [IO.File]::ReadAllLines($JarPath)) {
+        $l = $line
+        if ($null -eq $l) { continue }
+        $httpOnly = $false
+        if ($l.StartsWith('#HttpOnly_')) { $httpOnly = $true; $l = $l.Substring('#HttpOnly_'.Length) }
+        elseif ($l.StartsWith('#') -or $l.Trim().Length -eq 0) { continue }
+        $parts = $l -split "`t"
+        if ($parts.Length -lt 7) { continue }
+        $cookies.Add([pscustomobject]@{
+                Domain   = $parts[0]
+                Path     = $parts[2]
+                Secure   = ($parts[3] -eq 'TRUE')
+                Name     = $parts[5]
+                Value    = $parts[6]
+                HttpOnly = $httpOnly
+            })
+    }
+    return $cookies.ToArray()
+}
 
 function Get-CookieValue {
     param([string]$JarPath, [string]$Name)
     if (-not (Test-Path -LiteralPath $JarPath)) { return $null }
-    foreach ($line in [IO.File]::ReadAllLines($JarPath)) {
-        $l = $line
-        if ($l.StartsWith('#HttpOnly_')) { $l = $l.Substring('#HttpOnly_'.Length) }
-        elseif ($l.StartsWith('#') -or $l.Trim().Length -eq 0) { continue }
-        $parts = $l -split "`t"
-        if ($parts.Length -ge 7 -and $parts[5] -eq $Name) { return $parts[6] }
+    $cookies = @(Read-PortalCookieJar -JarPath $JarPath)
+    foreach ($c in $cookies) {
+        if ($c.Name -eq $Name) { return $c.Value }
     }
     return $null
 }
@@ -190,6 +200,35 @@ function Get-ProcessList {
     $json = Get-JsonBody -Response $resp -What 'processes'
     return @($json.Processes)
 }
+
+if ($MyInvocation.InvocationName -ne '.') {
+    $validActions = @('pair', 'info', 'packages', 'processes', 'launch', 'watch', 'stop', 'dumps')
+    if (-not $Action -or -not $Phone) {
+        Write-Output 'ERROR: -Action <pair|info|packages|processes|launch|watch|stop|dumps> and -Phone <ip-or-host> are required.'
+        exit 2
+    }
+    if ($validActions -notcontains $Action) {
+        Write-Output ("ERROR: unknown -Action '{0}'. Valid actions: {1}" -f $Action, ($validActions -join ', '))
+        exit 2
+    }
+    if ($Seconds -lt 1) { $Seconds = 1 }
+    if ($IntervalMs -lt 200) { $IntervalMs = 200 }
+
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if (-not $curl) {
+        Write-Output 'ERROR: curl.exe not found (Windows 10 1803+ ships it). Cannot continue.'
+        exit 2
+    }
+
+    $tmpDir = Join-Path $env:TEMP 'opencode'
+    if (-not (Test-Path -LiteralPath $tmpDir)) { [void](New-Item -ItemType Directory -Path $tmpDir -Force) }
+    $emptyFile = Join-Path $tmpDir 'empty.bin'
+    if (-not (Test-Path -LiteralPath $emptyFile)) { [IO.File]::WriteAllBytes($emptyFile, @()) }
+    elseif ((Get-Item -LiteralPath $emptyFile).Length -ne 0) { [IO.File]::WriteAllBytes($emptyFile, @()) }
+
+    $hostForFile = ($Phone -replace '[^\w\.-]', '_')
+    if (-not $Jar) { $Jar = Join-Path $env:TEMP ("w10m-portal-{0}.cookies.txt" -f $hostForFile) }
+    $base = "https://$Phone"
 
 try {
     switch ($Action) {
@@ -281,8 +320,7 @@ try {
 
         'launch' {
             if (-not $AppId) { Write-Output 'ERROR: -AppId (PackageRelativeId, e.g. App_xxx!App) is required for launch.'; exit 2 }
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($AppId))
-            $path = '/api/taskmanager/app?appid=' + [Uri]::EscapeDataString($b64)
+            $path = '/api/taskmanager/app?appid=' + (ConvertTo-Base64UrlArgument -Text $AppId)
             $r = Invoke-Portal -Method POST -PathAndQuery $path
             Write-Output ("Launch {0} -> HTTP {1}" -f $AppId, $r.Code)
             if ($r.Code -ne 200) { if ($r.Body.Length -gt 300) { Write-Output $r.Body.Substring(0, 300) } else { Write-Output $r.Body }; exit 1 }
@@ -333,8 +371,7 @@ try {
 
         'stop' {
             if (-not $Package) { Write-Output 'ERROR: -Package (PackageFullName) is required for stop.'; exit 2 }
-            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Package))
-            $path = '/api/taskmanager/app?package=' + [Uri]::EscapeDataString($b64) + '&forcestop=true'
+            $path = '/api/taskmanager/app?package=' + (ConvertTo-Base64UrlArgument -Text $Package) + '&forcestop=true'
             $r = Invoke-Portal -Method DELETE -PathAndQuery $path
             Write-Output ("Stop {0} -> HTTP {1}" -f $Package, $r.Code)
             if ($r.Code -ne 200) { if ($r.Body.Length -gt 300) { Write-Output $r.Body.Substring(0, 300) } else { Write-Output $r.Body }; exit 1 }
@@ -355,4 +392,5 @@ try {
 catch {
     Write-Output ("ERROR: " + $_.Exception.Message)
     exit 1
+}
 }
