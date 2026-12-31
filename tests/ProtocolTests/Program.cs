@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -51,6 +54,12 @@ namespace PocketMail.Tests
             await Run("ImapClient (STARTTLS / implicit TLS / ID)", TestImapSecurity).ConfigureAwait(false);
             await Run("MailSession end-to-end", TestMailSession).ConfigureAwait(false);
             await Run("MailSession over STARTTLS", TestMailSessionStartTls).ConfigureAwait(false);
+            await Run("OAuth2 helpers & token client", TestOAuth).ConfigureAwait(false);
+            await Run("ImapClient XOAUTH2", TestImapXoauth2).ConfigureAwait(false);
+            await Run("SmtpClient XOAUTH2", TestSmtpXoauth2).ConfigureAwait(false);
+            await Run("MailSession OAuth refresh & logout", TestMailSessionOAuth).ConfigureAwait(false);
+            await Run("MailHub multi-account", TestMailHub).ConfigureAwait(false);
+            await Run("Aggregate inbox", TestAggregateInbox).ConfigureAwait(false);
 
             Console.WriteLine();
             Console.WriteLine("TOTAL: " + Check.Passed + " passed, " + Check.Failed + " failed");
@@ -71,8 +80,10 @@ namespace PocketMail.Tests
         {
             int imapPort = args.Length > 1 ? int.Parse(args[1], CultureInfo.InvariantCulture) : 14300;
             int smtpPort = args.Length > 2 ? int.Parse(args[2], CultureInfo.InvariantCulture) : 25250;
-            var imap = new FakeImapServer(new FakeImapServer.ServerOptions()).Start(imapPort);
-            var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions()).Start(smtpPort);
+            string user = args.Length > 3 ? args[3] : "user@example.com";
+            string password = args.Length > 4 ? args[4] : "password123";
+            var imap = new FakeImapServer(new FakeImapServer.ServerOptions { User = user, Password = password }).Start(imapPort);
+            var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions { User = user, Password = password }).Start(smtpPort);
             imap.AddDefaultBoxes();
             DateTimeOffset now = DateTimeOffset.Now;
             imap.AddMessage("INBOX", TestMessages.Simple("张伟", "zhangwei@example.com", "欢迎使用轻邮", "你好！\r\n\r\n这是一封用于界面测试的示例邮件。\r\n第二行内容。\r\n\r\n—— 张伟", now.AddMinutes(-5)), null, now.AddMinutes(-5));
@@ -82,7 +93,8 @@ namespace PocketMail.Tests
             imap.AddMessage("INBOX", TestMessages.Simple("旧邮件", "old@example.com", "上个月的邮件", "这是一封上个月的邮件。", now.AddDays(-40)), new[] { "\\Seen" }, now.AddDays(-40));
             imap.AddMessage("Sent", TestMessages.Simple("我", "user@example.com", "已发送的测试邮件", "发送副本内容。", now.AddHours(-1)), new[] { "\\Seen" }, now.AddHours(-1));
             imap.AddMessage("Drafts", TestMessages.Simple("我", "user@example.com", "草稿：尚未完成", "草稿正文。", now.AddHours(-3)), new[] { "\\Draft" }, now.AddHours(-3));
-            Console.WriteLine("SERVING imap=" + imap.Port + " smtp=" + smtp.Port);
+            imap.AddMessage("Junk", TestMessages.Simple("优惠活动", "promo@example.com", "限时优惠（垃圾邮件示例）", "这是一封位于垃圾邮件文件夹中的示例邮件，用于测试「聚合时包含垃圾邮件」开关。", now.AddMinutes(-30)), null, now.AddMinutes(-30));
+            Console.WriteLine("SERVING imap=" + imap.Port + " smtp=" + smtp.Port + " user=" + user + " password=" + password);
             Console.Out.Flush();
             await Task.Delay(-1).ConfigureAwait(false);
             return 0;
@@ -1179,6 +1191,452 @@ namespace PocketMail.Tests
         }
 
         // =====================================================================
+        // OAuth2 / XOAUTH2, multi-account hub and aggregate inbox
+        // =====================================================================
+
+        private sealed class FakeHttpHandler : HttpMessageHandler
+        {
+            public Func<HttpRequestMessage, HttpResponseMessage> Responder;
+            public readonly List<string> Bodies = new List<string>();
+            public int Calls;
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                string body = request.Content != null ? await request.Content.ReadAsStringAsync().ConfigureAwait(false) : string.Empty;
+                lock (Bodies) { Bodies.Add(body); Calls++; }
+                if (Responder == null) throw new HttpRequestException("no responder");
+                return Responder(request);
+            }
+        }
+
+        private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json)
+        {
+            return new HttpResponseMessage(status)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }
+
+        private static MailAccount OAuthAccount(FakeImapServer imap, FakeSmtpServer smtp, string email, string accessToken, string refreshToken, DateTimeOffset expiresUtc)
+        {
+            return new MailAccount
+            {
+                Email = email,
+                DisplayName = "OAuth 用户",
+                AuthMode = MailAccount.AuthModeOAuth,
+                AccessToken = accessToken,
+                RefreshToken = refreshToken,
+                TokenExpiresAtUtc = expiresUtc,
+                OAuthClientId = "client-id",
+                OAuthTenant = "common",
+                ImapHost = "127.0.0.1",
+                ImapPort = imap.Port,
+                ImapSecurity = MailSecurity.None,
+                SmtpHost = "127.0.0.1",
+                SmtpPort = smtp.Port,
+                SmtpSecurity = MailSecurity.None,
+                PresetKey = "outlook"
+            };
+        }
+
+        private static async Task TestOAuth()
+        {
+            // ***** MailAccount OAuth model
+            var acc = new MailAccount
+            {
+                Email = "u@outlook.com",
+                AuthMode = MailAccount.AuthModeOAuth,
+                AccessToken = "tok-1",
+                RefreshToken = "ref-1",
+                TokenExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
+                OAuthClientId = "cid",
+                OAuthTenant = "consumers"
+            };
+            Check.True(acc.UsesOAuth, "oauth: UsesOAuth true");
+            Check.True(acc.HasUsableAccessToken, "oauth: usable access token");
+            ImapConnectionOptions io = acc.ToImapOptions();
+            Check.Equal("tok-1", io.AccessToken, "oauth: IMAP access token set");
+            Check.True(string.IsNullOrEmpty(io.Password), "oauth: IMAP password empty in oauth mode");
+            SmtpConnectionOptions so = acc.ToSmtpOptions();
+            Check.Equal("tok-1", so.AccessToken, "oauth: SMTP access token set");
+            Check.Equal("u@outlook.com", so.UserName, "oauth: SMTP user name");
+            MailAccount clone = acc.Clone();
+            Check.Equal("ref-1", clone.RefreshToken, "oauth: clone keeps refresh token");
+            Check.Equal("consumers", clone.OAuthTenant, "oauth: clone keeps tenant");
+            Check.True(acc.IsSameConfiguration(clone), "oauth: clone same configuration");
+            clone.AuthMode = MailAccount.AuthModePassword;
+            clone.Password = "pw";
+            clone.AccessToken = null;
+            clone.RefreshToken = string.Empty;
+            Check.True(!clone.IsSameConfiguration(acc), "oauth: auth mode differs");
+            ImapConnectionOptions pio = clone.ToImapOptions();
+            Check.True(string.IsNullOrEmpty(pio.AccessToken), "oauth: password mode has no access token");
+            Check.Equal("pw", pio.Password, "oauth: password mode uses password");
+            acc.TokenExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
+            Check.True(!acc.HasUsableAccessToken, "oauth: expired token not usable");
+
+            // ***** PKCE / authorize URL / XOAUTH2 string / redirect parsing
+            string verifier = OAuth2.CreateCodeVerifier();
+            Check.True(verifier.Length >= 43 && verifier.Length <= 128, "oauth: verifier length");
+            Check.True(verifier.IndexOf('=') < 0 && verifier.IndexOf('+') < 0 && verifier.IndexOf('/') < 0, "oauth: verifier base64url chars");
+            string challenge = OAuth2.ComputeCodeChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+            Check.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", challenge, "oauth: PKCE S256 test vector");
+            string xoauth = OAuth2.BuildXoauth2InitialResponse("u@outlook.com", "tok-1");
+            Check.Equal(Convert.ToBase64String(Encoding.UTF8.GetBytes("user=u@outlook.com\u0001auth=Bearer tok-1\u0001\u0001")), xoauth, "oauth: XOAUTH2 initial response format");
+
+            var cfg = new OAuthConfig("cli ent", "consumers");
+            string authUrl = OAuth2.BuildAuthorizeUrl(cfg, "st&1", "ch+1", "u@outlook.com");
+            Check.Contains("login.microsoftonline.com/consumers/oauth2/v2.0/authorize?", authUrl, "oauth: authorize endpoint uses tenant");
+            Check.Contains("client_id=cli%20ent", authUrl, "oauth: client_id encoded");
+            Check.Contains("response_type=code", authUrl, "oauth: response_type");
+            Check.Contains("code_challenge_method=S256", authUrl, "oauth: PKCE method");
+            Check.Contains("code_challenge=ch%2B1", authUrl, "oauth: challenge encoded");
+            Check.Contains("state=st%261", authUrl, "oauth: state encoded");
+            Check.Contains("login_hint=u%40outlook.com", authUrl, "oauth: login_hint encoded");
+            Check.Contains("prompt=select_account", authUrl, "oauth: prompt");
+            Check.Contains("IMAP.AccessAsUser.All", authUrl, "oauth: IMAP scope");
+            Check.Contains("SMTP.Send", authUrl, "oauth: SMTP scope");
+            Check.Contains("offline_access", authUrl, "oauth: offline_access scope");
+
+            string code, error;
+            Check.True(OAuth2.TryParseAuthorizationCode("https://login.microsoftonline.com/common/oauth2/nativeclient?code=abc%2Bdef&state=st1", "st1", out code, out error), "oauth: redirect parse ok");
+            Check.Equal("abc+def", code, "oauth: parsed code decoded");
+            Check.True(!OAuth2.TryParseAuthorizationCode("https://login.microsoftonline.com/common/oauth2/nativeclient?code=abc&state=other", "st1", out code, out error), "oauth: state mismatch rejected");
+            Check.True(!OAuth2.TryParseAuthorizationCode("https://login.microsoftonline.com/common/oauth2/nativeclient?error=access_denied&error_description=denied%20by%20user&state=st1", "st1", out code, out error), "oauth: error redirect rejected");
+            Check.True(error != null && error.IndexOf("denied by user", StringComparison.Ordinal) >= 0, "oauth: error description surfaced");
+
+            // ***** token exchange
+            var handler = new FakeHttpHandler();
+            handler.Responder = delegate(HttpRequestMessage req)
+            {
+                return JsonResponse(HttpStatusCode.OK, "{\"token_type\":\"Bearer\",\"scope\":\"IMAP.AccessAsUser.All\",\"expires_in\":3600,\"access_token\":\"access-1\",\"refresh_token\":\"refresh-1\"}");
+            };
+            using (var client = new OAuthClient(handler))
+            {
+                OAuthTokenResult token = await client.ExchangeCodeAsync(cfg, "code-1", "verifier-1", Ct);
+                Check.Equal("access-1", token.AccessToken, "oauth: exchange access token");
+                Check.Equal("refresh-1", token.RefreshToken, "oauth: exchange refresh token");
+                Check.True(token.IsAccessTokenUsable, "oauth: exchange token usable");
+                Check.True(token.ExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(30), "oauth: expires at in future");
+                Check.Equal(1, handler.Calls, "oauth: one token call");
+                string body = handler.Bodies[0];
+                Check.Contains("grant_type=authorization_code", body, "oauth: exchange grant_type");
+                Check.Contains("code=code-1", body, "oauth: exchange code");
+                Check.Contains("code_verifier=verifier-1", body, "oauth: exchange code_verifier");
+                Check.Contains("client_id=cli%20ent", body, "oauth: exchange client_id encoded");
+                Check.Contains("redirect_uri=", body, "oauth: exchange redirect_uri present");
+                Check.True(!body.Contains("client_secret"), "oauth: public client sends no secret");
+            }
+
+            // ***** refresh keeps the old refresh token when the response omits it
+            var refreshHandler = new FakeHttpHandler();
+            refreshHandler.Responder = delegate(HttpRequestMessage req)
+            {
+                return JsonResponse(HttpStatusCode.OK, "{\"access_token\":\"access-2\",\"expires_in\":1800}");
+            };
+            using (var client = new OAuthClient(refreshHandler))
+            {
+                OAuthTokenResult token = await client.RefreshAsync(cfg, "refresh-old", Ct);
+                Check.Equal("access-2", token.AccessToken, "oauth: refresh returns new access token");
+                Check.Equal("refresh-old", token.RefreshToken, "oauth: refresh keeps old refresh token");
+                Check.Contains("grant_type=refresh_token", refreshHandler.Bodies[0], "oauth: refresh grant_type");
+                Check.Contains("refresh_token=refresh-old", refreshHandler.Bodies[0], "oauth: refresh token sent");
+            }
+
+            // ***** errors
+            var errorHandler = new FakeHttpHandler();
+            errorHandler.Responder = delegate(HttpRequestMessage req)
+            {
+                return JsonResponse(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\",\"error_description\":\"AADSTS70000: bad code\"}");
+            };
+            using (var client = new OAuthClient(errorHandler))
+            {
+                await Check.ThrowsAsync<MailAuthenticationException>(() => client.RefreshAsync(cfg, "r", Ct), "oauth: HTTP 400 throws authentication exception");
+                try
+                {
+                    await client.RefreshAsync(cfg, "r", Ct);
+                }
+                catch (MailAuthenticationException ex)
+                {
+                    Check.Contains("HTTP 400", ex.Message, "oauth: error includes HTTP status");
+                    Check.Contains("invalid_grant", ex.Message, "oauth: error includes error code");
+                }
+            }
+
+            var netHandler = new FakeHttpHandler();
+            netHandler.Responder = delegate(HttpRequestMessage req) { throw new HttpRequestException("offline"); };
+            using (var client = new OAuthClient(netHandler))
+            {
+                await Check.ThrowsAsync<MailConnectionException>(() => client.RefreshAsync(cfg, "r", Ct), "oauth: network error throws connection exception");
+            }
+
+            var escHandler = new FakeHttpHandler();
+            escHandler.Responder = delegate(HttpRequestMessage req)
+            {
+                return JsonResponse(HttpStatusCode.OK, "{\"access_token\":\"a\\\"b\\u0041\",\"refresh_token\":\"r\\\\n\",\"expires_in\":60}");
+            };
+            using (var client = new OAuthClient(escHandler))
+            {
+                OAuthTokenResult token = await client.RefreshAsync(cfg, "r", Ct);
+                Check.Equal("a\"bA", token.AccessToken, "oauth: JSON escape in access_token");
+                Check.Equal("r\\n", token.RefreshToken, "oauth: JSON escape in refresh_token");
+            }
+        }
+
+        private static async Task TestImapXoauth2()
+        {
+            // SASL-IR path (capability advertised)
+            using (var imap = new FakeImapServer(new FakeImapServer.ServerOptions { AccessToken = "tok-1", User = "oauth@example.com" }).Start())
+            {
+                imap.AddDefaultBoxes();
+                var client = new ImapClient(() => new TcpTransport());
+                await client.ConnectAsync(new ImapConnectionOptions { Host = "127.0.0.1", Port = imap.Port, Security = MailSecurity.None, UserName = "oauth@example.com", AccessToken = "tok-1" }, Ct);
+                Check.True(client.IsConnected, "imap xoauth2: connected");
+                Check.Equal(1, imap.Xoauth2Count, "imap xoauth2: SASL-IR mechanism used");
+                Check.Equal(0, imap.LoginCount - 1, "imap xoauth2: no LOGIN command used");
+                IList<ImapMailboxInfo> boxes = await client.ListMailboxesAsync(Ct);
+                Check.True(boxes.Count >= 3, "imap xoauth2: mailbox list works after auth");
+                client.Dispose();
+            }
+
+            // two-step path (SASL-IR not advertised)
+            using (var imap = new FakeImapServer(new FakeImapServer.ServerOptions { AccessToken = "tok-2", AdvertiseSaslIr = false, User = "oauth@example.com" }).Start())
+            {
+                imap.AddDefaultBoxes();
+                var client = new ImapClient(() => new TcpTransport());
+                await client.ConnectAsync(new ImapConnectionOptions { Host = "127.0.0.1", Port = imap.Port, Security = MailSecurity.None, UserName = "oauth@example.com", AccessToken = "tok-2" }, Ct);
+                Check.True(client.IsConnected, "imap xoauth2: two-step connected");
+                Check.Equal(1, imap.Xoauth2Count, "imap xoauth2: two-step mechanism used");
+                client.Dispose();
+            }
+
+            // wrong token
+            using (var imap = new FakeImapServer(new FakeImapServer.ServerOptions { AccessToken = "tok-3", User = "oauth@example.com" }).Start())
+            {
+                var client = new ImapClient(() => new TcpTransport());
+                await Check.ThrowsAsync<MailAuthenticationException>(() => client.ConnectAsync(new ImapConnectionOptions { Host = "127.0.0.1", Port = imap.Port, Security = MailSecurity.None, UserName = "oauth@example.com", AccessToken = "wrong" }, Ct), "imap xoauth2: wrong token rejected");
+                Check.Equal(0, imap.Xoauth2Count, "imap xoauth2: rejected token not counted as login");
+                client.Dispose();
+            }
+
+            // OAuth account via MailSession is verified in TestMailSessionOAuth; plain LOGIN still works
+            using (var imap = new FakeImapServer(new FakeImapServer.ServerOptions()).Start())
+            {
+                imap.AddDefaultBoxes();
+                var client = new ImapClient(() => new TcpTransport());
+                await client.ConnectAsync(new ImapConnectionOptions { Host = "127.0.0.1", Port = imap.Port, Security = MailSecurity.None, UserName = "user@example.com", Password = "password123" }, Ct);
+                Check.Equal(1, imap.LoginCount, "imap: password LOGIN still works when no token");
+                client.Dispose();
+            }
+        }
+
+        private static async Task TestSmtpXoauth2()
+        {
+            // success
+            using (var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions { AuthMechanisms = "XOAUTH2", AccessToken = "tok-s", User = "oauth@example.com" }).Start())
+            {
+                var client = new SmtpClient(() => new TcpTransport());
+                await client.SendAsync(new SmtpConnectionOptions
+                {
+                    Host = "127.0.0.1", Port = smtp.Port, Security = MailSecurity.None,
+                    UserName = "oauth@example.com", AccessToken = "tok-s"
+                }, "oauth@example.com", new[] { "to@example.com" }, TestMessages.Simple("我", "oauth@example.com", "OAuth 发信", "正文", DateTimeOffset.Now), Ct);
+                Check.Equal(1, smtp.Received.Count, "smtp xoauth2: message received");
+                if (smtp.Received.Count == 1)
+                {
+                    Check.True(smtp.Received[0].AuthXoauth2Mechanism, "smtp xoauth2: XOAUTH2 mechanism recorded");
+                    Check.Equal("oauth@example.com", smtp.Received[0].AuthUser, "smtp xoauth2: auth user recorded");
+                }
+            }
+
+            // wrong token
+            using (var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions { AuthMechanisms = "XOAUTH2", AccessToken = "tok-s", User = "oauth@example.com" }).Start())
+            {
+                var client = new SmtpClient(() => new TcpTransport());
+                await Check.ThrowsAsync<MailAuthenticationException>(() => client.SendAsync(new SmtpConnectionOptions
+                {
+                    Host = "127.0.0.1", Port = smtp.Port, Security = MailSecurity.None,
+                    UserName = "oauth@example.com", AccessToken = "wrong"
+                }, "oauth@example.com", new[] { "to@example.com" }, TestMessages.Simple("我", "oauth@example.com", "x", "y", DateTimeOffset.Now), Ct), "smtp xoauth2: wrong token rejected");
+                Check.Equal(0, smtp.Received.Count, "smtp xoauth2: no mail accepted after auth failure");
+            }
+
+            // server without XOAUTH2
+            using (var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions { AuthMechanisms = "LOGIN PLAIN", User = "oauth@example.com" }).Start())
+            {
+                var client = new SmtpClient(() => new TcpTransport());
+                await Check.ThrowsAsync<MailAuthenticationException>(() => client.SendAsync(new SmtpConnectionOptions
+                {
+                    Host = "127.0.0.1", Port = smtp.Port, Security = MailSecurity.None,
+                    UserName = "oauth@example.com", AccessToken = "tok-s"
+                }, "oauth@example.com", new[] { "to@example.com" }, TestMessages.Simple("我", "oauth@example.com", "x", "y", DateTimeOffset.Now), Ct), "smtp xoauth2: mechanism not offered rejected");
+            }
+        }
+
+        private static async Task TestMailSessionOAuth()
+        {
+            var imap = new FakeImapServer(new FakeImapServer.ServerOptions { AccessToken = "new-access", User = "oauth@example.com" }).Start();
+            var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions()).Start();
+            var handler = new FakeHttpHandler();
+            handler.Responder = delegate(HttpRequestMessage req)
+            {
+                return JsonResponse(HttpStatusCode.OK, "{\"access_token\":\"new-access\",\"refresh_token\":\"refresh-2\",\"expires_in\":3600}");
+            };
+            var oauthClient = new OAuthClient(handler);
+            var session = new MailSession(() => new TcpTransport(), oauthClient);
+            try
+            {
+                imap.AddDefaultBoxes();
+                imap.AddMessage("INBOX", TestMessages.Simple("a", "a@example.com", "OAuth 收件", "正文", DateTimeOffset.Now), null, DateTimeOffset.Now);
+                MailAccount account = OAuthAccount(imap, smtp, "oauth@example.com", "expired-access", "refresh-1", DateTimeOffset.UtcNow.AddMinutes(-10));
+                MailAccount updated = null;
+                session.AccountUpdated += delegate(MailAccount a) { updated = a; };
+
+                await session.LoginAsync(account, Ct);
+                Check.True(session.IsConnected, "session oauth: connected after token refresh");
+                Check.Equal(1, imap.Xoauth2Count, "session oauth: IMAP logged in with XOAUTH2");
+                Check.Equal(1, handler.Calls, "session oauth: token endpoint called once for refresh");
+                Check.Contains("grant_type=refresh_token", handler.Bodies[0], "session oauth: refresh grant sent");
+                Check.NotNull(updated, "session oauth: AccountUpdated raised");
+                if (updated != null)
+                {
+                    Check.Equal("new-access", updated.AccessToken, "session oauth: updated access token");
+                    Check.Equal("refresh-2", updated.RefreshToken, "session oauth: updated refresh token");
+                    Check.True(updated.TokenExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(30), "session oauth: new expiry in future");
+                }
+                Check.Equal("new-access", session.Account.AccessToken, "session oauth: session stores refreshed token");
+                MailPage page = await session.LoadMessagesAsync(session.Inbox, 0, 5, Ct);
+                Check.Equal(1, page.Messages.Count, "session oauth: inbox readable after oauth login");
+                Check.Equal(1, handler.Calls, "session oauth: usable token not refreshed again");
+
+                await session.LogoutAsync(Ct);
+                Check.True(session.Account == null, "session oauth: logout clears account");
+                Check.Equal(0, session.Folders.Count, "session oauth: logout clears folders");
+                await Check.ThrowsAsync<MailConnectionException>(() => session.LoadMessagesAsync(new MailFolder { FullName = "INBOX" }, 0, 5, Ct), "session oauth: operations after logout fail");
+
+                // expired token without refresh token
+                MailAccount noRefresh = OAuthAccount(imap, smtp, "oauth@example.com", "expired-access", string.Empty, DateTimeOffset.UtcNow.AddMinutes(-10));
+                await Check.ThrowsAsync<MailAuthenticationException>(() => session.LoginAsync(noRefresh, Ct), "session oauth: expired token without refresh token rejected");
+            }
+            finally
+            {
+                session.Dispose();
+                imap.Dispose();
+                smtp.Dispose();
+            }
+        }
+
+        private static async Task TestMailHub()
+        {
+            var imapA = new FakeImapServer(new FakeImapServer.ServerOptions { User = "a@example.com", Password = "pw" }).Start();
+            var imapB = new FakeImapServer(new FakeImapServer.ServerOptions { User = "b@example.com", Password = "pw" }).Start();
+            var hub = new MailHub(() => new TcpTransport());
+            try
+            {
+                imapA.AddDefaultBoxes();
+                imapB.AddDefaultBoxes();
+                var accountA = new MailAccount { Email = "a@example.com", Password = "pw", ImapHost = "127.0.0.1", ImapPort = imapA.Port, ImapSecurity = MailSecurity.None, SmtpHost = "127.0.0.1", SmtpPort = 1, SmtpSecurity = MailSecurity.None };
+                var accountB = new MailAccount { Email = "b@example.com", Password = "pw", ImapHost = "127.0.0.1", ImapPort = imapB.Port, ImapSecurity = MailSecurity.None, SmtpHost = "127.0.0.1", SmtpPort = 1, SmtpSecurity = MailSecurity.None };
+
+                MailSession sa = await hub.LoginAsync(accountA, Ct);
+                MailSession sb = await hub.LoginAsync(accountB, Ct);
+                Check.True(hub.HasSessions, "hub: has sessions");
+                Check.Equal(2, hub.SessionEmails.Count, "hub: two sessions");
+                Check.True(ReferenceEquals(sa, hub.FindSession("A@EXAMPLE.COM")), "hub: lookup is case-insensitive");
+                Check.True(ReferenceEquals(sa, hub.GetSession("a@example.com")), "hub: GetSession returns existing session");
+                Check.True(sa.IsConnected && sb.IsConnected, "hub: both sessions connected");
+
+                await hub.LogoutAsync("a@example.com", Ct);
+                Check.True(sa.Account == null, "hub: logout clears session account");
+                Check.True(hub.FindSession("a@example.com") != null, "hub: logout keeps session object");
+                await hub.RemoveAsync("a@example.com", Ct);
+                Check.True(hub.FindSession("a@example.com") == null, "hub: remove drops session");
+                Check.Equal(1, hub.SessionEmails.Count, "hub: one session remaining");
+                hub.RemoveAsync("b@example.com", Ct).GetAwaiter().GetResult();
+                Check.Equal(0, hub.SessionEmails.Count, "hub: all sessions removed");
+            }
+            finally
+            {
+                hub.Dispose();
+                imapA.Dispose();
+                imapB.Dispose();
+            }
+        }
+
+        private static async Task TestAggregateInbox()
+        {
+            var imapA = new FakeImapServer(new FakeImapServer.ServerOptions { User = "a@example.com", Password = "pw" }).Start();
+            var imapB = new FakeImapServer(new FakeImapServer.ServerOptions { User = "b@example.com", Password = "pw" }).Start();
+            var sessionA = new MailSession(() => new TcpTransport());
+            var sessionB = new MailSession(() => new TcpTransport());
+            try
+            {
+                imapA.AddDefaultBoxes();
+                imapB.AddDefaultBoxes();
+                DateTimeOffset d = new DateTimeOffset(2027, 1, 1, 8, 0, 0, TimeSpan.FromHours(8));
+                imapA.AddMessage("INBOX", TestMessages.Simple("甲", "a1@example.com", "A1", "正文", d.AddMinutes(1)), null, d.AddMinutes(1));
+                imapA.AddMessage("INBOX", TestMessages.Simple("甲", "a1@example.com", "A3", "正文", d.AddMinutes(3)), null, d.AddMinutes(3));
+                imapA.AddMessage("INBOX", TestMessages.Simple("甲", "a1@example.com", "A5", "正文", d.AddMinutes(5)), null, d.AddMinutes(5));
+                imapA.AddMessage("Junk", TestMessages.Simple("广告", "ad@example.com", "AJ", "垃圾", d.AddMinutes(10)), null, d.AddMinutes(10));
+                imapB.AddMessage("INBOX", TestMessages.Simple("乙", "b2@example.com", "B2", "正文", d.AddMinutes(2)), null, d.AddMinutes(2));
+                imapB.AddMessage("INBOX", TestMessages.Simple("乙", "b2@example.com", "B4", "正文", d.AddMinutes(4)), null, d.AddMinutes(4));
+                imapB.AddMessage("Junk", TestMessages.Simple("广告", "ad@example.com", "BJ", "垃圾", d.AddMinutes(6)), null, d.AddMinutes(6));
+
+                var accountA = new MailAccount { Email = "a@example.com", DisplayName = "甲账户", Password = "pw", ImapHost = "127.0.0.1", ImapPort = imapA.Port, ImapSecurity = MailSecurity.None, SmtpHost = "127.0.0.1", SmtpPort = 1, SmtpSecurity = MailSecurity.None };
+                var accountB = new MailAccount { Email = "b@example.com", DisplayName = "乙账户", Password = "pw", ImapHost = "127.0.0.1", ImapPort = imapB.Port, ImapSecurity = MailSecurity.None, SmtpHost = "127.0.0.1", SmtpPort = 1, SmtpSecurity = MailSecurity.None };
+                await sessionA.LoginAsync(accountA, Ct);
+                await sessionB.LoginAsync(accountB, Ct);
+                Check.True(sessionA.Junk != null && sessionB.Junk != null, "aggregate: Junk folders mapped");
+
+                var sessions = new List<MailSession> { sessionA, sessionB };
+                AggregatePage p1 = await AggregateInboxService.LoadAsync(sessions, false, 0, 3, Ct);
+                Check.Equal(0, p1.Errors.Count, "aggregate: no errors");
+                Check.Equal(3, p1.Messages.Count, "aggregate: page size respected");
+                Check.True(p1.HasMore, "aggregate: more pages available");
+                Check.Equal("A5", p1.Messages[0].Summary.Subject, "aggregate: newest first (A5)");
+                Check.Equal("A5", p1.Messages[0].Summary.Subject, "aggregate: A5 subject");
+                Check.Equal("a@example.com", p1.Messages[0].Account.Email, "aggregate: message carries account");
+                Check.Equal("收件箱", p1.Messages[0].Folder.DisplayName, "aggregate: message carries folder");
+                Check.Equal("B4", p1.Messages[1].Summary.Subject, "aggregate: second is B4");
+                Check.Equal("A3", p1.Messages[2].Summary.Subject, "aggregate: third is A3");
+
+                AggregatePage p2 = await AggregateInboxService.LoadAsync(sessions, false, 3, 3, Ct);
+                Check.Equal(2, p2.Messages.Count, "aggregate: second page has remaining two");
+                Check.Equal("B2", p2.Messages[0].Summary.Subject, "aggregate: second page first B2");
+                Check.Equal("A1", p2.Messages[1].Summary.Subject, "aggregate: second page last A1");
+                Check.True(!p2.HasMore, "aggregate: no more after second page");
+                bool anyJunk = false;
+                for (int i = 0; i < p1.Messages.Count; i++) if (p1.Messages[i].Folder.Kind == MailFolderKind.Junk) anyJunk = true;
+                for (int i = 0; i < p2.Messages.Count; i++) if (p2.Messages[i].Folder.Kind == MailFolderKind.Junk) anyJunk = true;
+                Check.True(!anyJunk, "aggregate: junk excluded when option off");
+
+                AggregatePage withJunk = await AggregateInboxService.LoadAsync(sessions, true, 0, 10, Ct);
+                Check.Equal(0, withJunk.Errors.Count, "aggregate: junk page no errors");
+                Check.Equal(7, withJunk.Messages.Count, "aggregate: junk included adds spam messages");
+                Check.Equal("AJ", withJunk.Messages[0].Summary.Subject, "aggregate: newest junk included first");
+                Check.Equal("BJ", withJunk.Messages[1].Summary.Subject, "aggregate: second junk included");
+                Check.Equal(MailFolderKind.Junk, withJunk.Messages[0].Folder.Kind, "aggregate: junk folder kind kept");
+                Check.Equal("A5", withJunk.Messages[2].Summary.Subject, "aggregate: inbox mails after junk sorted by date");
+                Check.True(!withJunk.HasMore, "aggregate: junk page complete");
+
+                // partial failure: B goes offline; A's messages are still returned and the error is reported
+                imapB.Dispose();
+                AggregatePage partial = await AggregateInboxService.LoadAsync(sessions, false, 0, 10, Ct);
+                Check.Equal(1, partial.Errors.Count, "aggregate: one account error reported");
+                Check.Equal("b@example.com", partial.Errors[0].Account.Email, "aggregate: error names failing account");
+                Check.Equal(3, partial.Messages.Count, "aggregate: healthy account still returned");
+                Check.Equal("A5", partial.Messages[0].Summary.Subject, "aggregate: healthy account order preserved");
+            }
+            finally
+            {
+                sessionA.Dispose();
+                sessionB.Dispose();
+                imapA.Dispose();
+                imapB.Dispose();
+            }
+        }
+
+        // =====================================================================
         // MailSession end to end (IMAP + SMTP)
         // =====================================================================
 
@@ -1368,7 +1826,7 @@ namespace PocketMail.Tests
                 Check.Equal("收件箱邮件 60", afterReconnect.Messages[0].Subject, "session: data correct after reconnect");
 
                 // ***** logout
-                session.Logout();
+                await session.LogoutAsync(Ct);
                 Check.True(session.Account == null, "session: logout clears account");
                 Check.Equal(0, session.Folders.Count, "session: logout clears folders");
                 await Check.ThrowsAsync<MailConnectionException>(() => session.LoadMessagesAsync(new MailFolder { FullName = "INBOX" }, 0, 5, Ct), "session: operations after logout fail");

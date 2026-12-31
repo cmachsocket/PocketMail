@@ -25,33 +25,85 @@ namespace PocketMail
         private const long MaxTotalAttachmentBytes = 25L * 1024 * 1024;
 
         private readonly List<MimeAttachment> _attachments = new List<MimeAttachment>();
+        private readonly List<MailAccount> _fromAccounts = new List<MailAccount>();
+        private readonly List<AccountChoice> _fromChoices = new List<AccountChoice>();
         private ComposeArgs _args;
         private MailAccount _account;
+        private MailSession _session;
         private bool _busy;
+        private bool _suppressFrom;
 
         public ComposePage()
         {
             this.InitializeComponent();
         }
 
-        private MailSession Session { get { return ((App)Application.Current).Session; } }
+        private MailHub Hub { get { return ((App)Application.Current).Hub; } }
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
             SystemNavigationManager nav = SystemNavigationManager.GetForCurrentView();
             nav.BackRequested += OnBackRequested;
             nav.AppViewBackButtonVisibility = AppViewBackButtonVisibility.Visible;
 
-            _account = Session.Account ?? AccountStore.Load();
-            if (_account == null)
-                FromLineText.Text = "尚未配置发件邮箱";
-            else if (string.IsNullOrEmpty(_account.DisplayName))
-                FromLineText.Text = "发件人：" + _account.Email;
-            else
-                FromLineText.Text = "发件人：" + _account.DisplayName + " <" + _account.Email + ">";
-
             _args = e.Parameter as ComposeArgs;
+
+            List<MailAccount> accounts;
+            try { accounts = await AccountStore.LoadAllAsync(); }
+            catch { accounts = new List<MailAccount>(); }
+
+            _fromAccounts.Clear();
+            _fromChoices.Clear();
+            for (int i = 0; i < accounts.Count; i++)
+            {
+                MailAccount a = accounts[i];
+                if (a == null || string.IsNullOrEmpty(a.Email)) continue;
+                _fromAccounts.Add(a);
+                string display = (a.DisplayName ?? string.Empty).Trim();
+                _fromChoices.Add(new AccountChoice
+                {
+                    Email = a.Email,
+                    Label = display.Length > 0 ? (display + " <" + a.Email + ">") : a.Email
+                });
+            }
+
+            MailAccount selected = null;
+            string wanted = _args != null ? _args.AccountEmail : null;
+            if (!string.IsNullOrEmpty(wanted))
+            {
+                for (int i = 0; i < _fromAccounts.Count; i++)
+                {
+                    if (string.Equals(_fromAccounts[i].Email, wanted, StringComparison.OrdinalIgnoreCase)) { selected = _fromAccounts[i]; break; }
+                }
+            }
+            if (selected == null && _fromAccounts.Count > 0) selected = _fromAccounts[0];
+            if (selected == null)
+            {
+                // Fallback: a session that was logged in this run but not persisted yet.
+                IList<string> emails = Hub.SessionEmails;
+                for (int i = 0; i < emails.Count; i++)
+                {
+                    MailSession s = Hub.FindSession(emails[i]);
+                    if (s != null && s.Account != null) { selected = s.Account; break; }
+                }
+            }
+
+            _suppressFrom = true;
+            FromBox.ItemsSource = _fromChoices;
+            FromBox.Visibility = _fromChoices.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            FromBox.SelectedItem = null;
+            if (selected != null)
+            {
+                for (int i = 0; i < _fromChoices.Count; i++)
+                {
+                    if (string.Equals(_fromChoices[i].Email, selected.Email, StringComparison.OrdinalIgnoreCase)) { FromBox.SelectedItem = _fromChoices[i]; break; }
+                }
+            }
+            _suppressFrom = false;
+
+            ApplySelectedAccount(selected);
+
             if (_args != null && _args.Original != null && _args.Mode != ComposeMode.New)
             {
                 if (_account == null)
@@ -70,6 +122,47 @@ namespace PocketMail
                 }
                 RefreshAttachmentList();
             }
+        }
+
+        private void ApplySelectedAccount(MailAccount account)
+        {
+            _account = account;
+            _session = null;
+            if (_account == null)
+            {
+                FromLineText.Text = "尚未配置发件邮箱";
+                return;
+            }
+            if (string.IsNullOrEmpty(_account.DisplayName))
+                FromLineText.Text = "发件人：" + _account.Email;
+            else
+                FromLineText.Text = "发件人：" + _account.DisplayName + " <" + _account.Email + ">";
+            MailSession existing = Hub.FindSession(_account.Email);
+            if (existing != null && existing.Account != null && existing.IsSameAccount(_account)) _session = existing;
+        }
+
+        private void OnFromAccountChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressFrom || _busy) return;
+            AccountChoice choice = FromBox.SelectedItem as AccountChoice;
+            if (choice == null) return;
+            for (int i = 0; i < _fromAccounts.Count; i++)
+            {
+                if (string.Equals(_fromAccounts[i].Email, choice.Email, StringComparison.OrdinalIgnoreCase))
+                {
+                    HideError();
+                    ApplySelectedAccount(_fromAccounts[i]);
+                    return;
+                }
+            }
+        }
+
+        private async Task<MailSession> EnsureSessionAsync()
+        {
+            if (_account == null) throw new MailConnectionException("尚未配置发件邮箱。");
+            if (_session != null) return _session;
+            _session = await Hub.LoginAsync(_account, CancellationToken.None);
+            return _session;
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -294,7 +387,8 @@ namespace PocketMail
             SetBusy(true, "正在发送邮件…");
             try
             {
-                SendOutcome outcome = await Session.SendAsync(request, CancellationToken.None);
+                MailSession session = await EnsureSessionAsync();
+                SendOutcome outcome = await session.SendAsync(request, CancellationToken.None);
                 SetBusy(false, string.Empty);
 
                 string message = "邮件已发送。";
@@ -341,7 +435,8 @@ namespace PocketMail
             SetBusy(true, "正在保存草稿…");
             try
             {
-                await Session.SaveDraftAsync(request, CancellationToken.None);
+                MailSession session = await EnsureSessionAsync();
+                await session.SaveDraftAsync(request, CancellationToken.None);
                 SetBusy(false, string.Empty);
                 App.PendingListRefresh = true;
                 await ShowDialogAsync("草稿已保存到「草稿箱」。", "保存草稿");

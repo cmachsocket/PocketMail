@@ -24,6 +24,8 @@ namespace PocketMail.Tests
             public string AuthMechanisms = "LOGIN PLAIN";
             public string User = "user@example.com";
             public string Password = "password123";
+            /// <summary>When non-empty the server accepts AUTH XOAUTH2 with this bearer token (for the configured User).</summary>
+            public string AccessToken;
             public string RejectRecipient;
             public int DataResponseCode = 250;
         }
@@ -35,6 +37,7 @@ namespace PocketMail.Tests
             public string Raw;
             public string AuthUser;
             public bool AuthLoginMechanism;
+            public bool AuthXoauth2Mechanism;
             public bool UsedStartTls;
         }
 
@@ -44,6 +47,7 @@ namespace PocketMail.Tests
             public bool IsTls;
             public bool Authenticated;
             public bool AuthLoginMechanism;
+            public bool AuthXoauth2Mechanism;
             public string AuthUser;
             public string MailFrom;
             public readonly List<string> Recipients = new List<string>();
@@ -163,6 +167,40 @@ namespace PocketMail.Tests
                 conn.IsTls = true;
                 return;
             }
+            if (upper.StartsWith("AUTH XOAUTH2", StringComparison.Ordinal))
+            {
+                if (_options.AuthMechanisms.IndexOf("XOAUTH2", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    await WriteAsync(conn, "504 5.5.4 Unrecognized authentication type\r\n").ConfigureAwait(false);
+                    return;
+                }
+                string token = line.Length > "AUTH XOAUTH2".Length ? line.Substring("AUTH XOAUTH2".Length).Trim() : string.Empty;
+                if (token.Length == 0)
+                {
+                    await WriteAsync(conn, "334 \r\n").ConfigureAwait(false);
+                    token = (await NetUtil.ReadLineStringAsync(conn.Stream).ConfigureAwait(false) ?? string.Empty).Trim();
+                }
+                string decoded;
+                try { decoded = DecodeBase64(token); }
+                catch { decoded = string.Empty; }
+                string expected = "user=" + _options.User + "\u0001auth=Bearer " + _options.AccessToken + "\u0001\u0001";
+                if (!string.IsNullOrEmpty(_options.AccessToken) && decoded == expected)
+                {
+                    conn.Authenticated = true;
+                    conn.AuthUser = _options.User;
+                    conn.AuthLoginMechanism = false;
+                    conn.AuthXoauth2Mechanism = true;
+                    Interlocked.Increment(ref AuthCount);
+                    await WriteAsync(conn, "235 2.7.0 Authentication successful\r\n").ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteAsync(conn, "334 eyJzdGF0dXMiOiI0MDEifQ==\r\n").ConfigureAwait(false);
+                    await NetUtil.ReadLineStringAsync(conn.Stream).ConfigureAwait(false);
+                    await WriteAsync(conn, "535 5.7.8 Authentication credentials invalid\r\n").ConfigureAwait(false);
+                }
+                return;
+            }
             if (upper.StartsWith("AUTH LOGIN", StringComparison.Ordinal))
             {
                 if (_options.AuthMechanisms.IndexOf("LOGIN", StringComparison.OrdinalIgnoreCase) < 0)
@@ -245,6 +283,7 @@ namespace PocketMail.Tests
                         MailFrom = conn.MailFrom,
                         AuthUser = conn.AuthUser,
                         AuthLoginMechanism = conn.AuthLoginMechanism,
+                        AuthXoauth2Mechanism = conn.AuthXoauth2Mechanism,
                         UsedStartTls = conn.IsTls && _options.EnableStartTls
                     };
                     mail.Recipients.AddRange(conn.Recipients);

@@ -25,17 +25,71 @@ namespace PocketMail.Models
         }
     }
 
-    /// <summary>Folder entry shown in the SplitView pane.</summary>
+    public enum FolderItemKind
+    {
+        Aggregate = 0,
+        AccountHeader = 1,
+        Folder = 2
+    }
+
+    /// <summary>Entry shown in the SplitView pane: unified inbox, account header, or a folder of one account.</summary>
     public sealed class FolderItem
     {
+        public FolderItemKind Kind { get; private set; }
         public MailFolder Folder { get; private set; }
-        public string Name { get { return Folder.DisplayName; } }
-        public string Glyph { get { return FolderGlyphs.For(Folder.Kind); } }
+        public string AccountEmail { get; private set; }
+        public string AccountLabel { get; private set; }
+        public string Name { get; private set; }
+        public string Glyph { get; private set; }
+        public bool IsSelectable { get { return Kind != FolderItemKind.AccountHeader; } }
+        public bool IsAggregate { get { return Kind == FolderItemKind.Aggregate; } }
 
-        public FolderItem(MailFolder folder)
+        public FontWeight NameWeight
+        {
+            get
+            {
+                if (Kind == FolderItemKind.AccountHeader) return FontWeights.SemiBold;
+                if (Kind == FolderItemKind.Aggregate) return FontWeights.SemiBold;
+                return FontWeights.Normal;
+            }
+        }
+
+        public double Opacity { get { return Kind == FolderItemKind.AccountHeader ? 0.75 : 1.0; } }
+
+        public static FolderItem CreateAggregate(string title)
+        {
+            return new FolderItem
+            {
+                Kind = FolderItemKind.Aggregate,
+                Name = string.IsNullOrEmpty(title) ? "聚合收件箱" : title,
+                Glyph = "\uE8A9"
+            };
+        }
+
+        public static FolderItem CreateHeader(string accountEmail, string accountLabel)
+        {
+            return new FolderItem
+            {
+                Kind = FolderItemKind.AccountHeader,
+                AccountEmail = accountEmail ?? string.Empty,
+                AccountLabel = accountLabel ?? string.Empty,
+                Name = accountLabel ?? string.Empty,
+                Glyph = "\uE77B"
+            };
+        }
+
+        public static FolderItem CreateFolder(string accountEmail, string accountLabel, MailFolder folder)
         {
             if (folder == null) throw new ArgumentNullException("folder");
-            Folder = folder;
+            return new FolderItem
+            {
+                Kind = FolderItemKind.Folder,
+                AccountEmail = accountEmail ?? string.Empty,
+                AccountLabel = accountLabel ?? string.Empty,
+                Folder = folder,
+                Name = folder.DisplayName,
+                Glyph = FolderGlyphs.For(folder.Kind)
+            };
         }
     }
 
@@ -44,6 +98,7 @@ namespace PocketMail.Models
     {
         public MailListItem Item { get; set; }
         public MailFolder Folder { get; set; }
+        public string AccountEmail { get; set; }
     }
 
     /// <summary>One row in the message list (bindable, raises change notifications when read/flag state changes).</summary>
@@ -60,6 +115,13 @@ namespace PocketMail.Models
         public string DateText { get; set; }
         public string FullDateText { get; set; }
         public string Initial { get; set; }
+        public string AccountEmail { get; set; }
+        public string AccountLabel { get; set; }
+        public MailFolder Folder { get; set; }
+        public bool ShowAccountBadge { get; set; }
+
+        public Visibility AccountBadgeVisibility { get { return ShowAccountBadge ? Visibility.Visible : Visibility.Collapsed; } }
+        public string AccountBadgeText { get { return AccountLabel ?? string.Empty; } }
 
         public bool IsRead
         {
@@ -92,6 +154,11 @@ namespace PocketMail.Models
 
         public static MailListItem FromSummary(MailSummary summary)
         {
+            return Create(summary, string.Empty, string.Empty, null, false);
+        }
+
+        public static MailListItem Create(MailSummary summary, string accountEmail, string accountLabel, MailFolder folder, bool showAccountBadge)
+        {
             if (summary == null) throw new ArgumentNullException("summary");
             string sender = string.Empty;
             if (!string.IsNullOrEmpty(summary.FromName)) sender = summary.FromName.Trim();
@@ -112,6 +179,10 @@ namespace PocketMail.Models
                 DateText = FormatListDate(summary.Date),
                 FullDateText = FormatFullDate(summary.Date),
                 Initial = UiFormat.InitialOf(sender),
+                AccountEmail = accountEmail ?? string.Empty,
+                AccountLabel = accountLabel ?? string.Empty,
+                Folder = folder,
+                ShowAccountBadge = showAccountBadge,
                 IsRead = summary.IsRead,
                 IsFlagged = summary.IsFlagged
             };

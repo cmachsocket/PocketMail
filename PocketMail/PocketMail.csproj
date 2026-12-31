@@ -124,6 +124,7 @@
     <Compile Include="Protocol\ImapModels.cs" />
     <Compile Include="Protocol\ImapUtf7.cs" />
     <Compile Include="Protocol\MailExceptions.cs" />
+    <Compile Include="Protocol\OAuthClient.cs" />
     <Compile Include="Protocol\MimeBuilder.cs" />
     <Compile Include="Protocol\MimeHeaders.cs" />
     <Compile Include="Protocol\MimeModels.cs" />
@@ -131,7 +132,10 @@
     <Compile Include="Protocol\SmtpClient.cs" />
     <Compile Include="Protocol\TextUtil.cs" />
     <Compile Include="Services\AccountStore.cs" />
+    <Compile Include="Services\AggregateInbox.cs" />
+    <Compile Include="Services\MailHub.cs" />
     <Compile Include="Services\MailSession.cs" />
+    <Compile Include="Services\OutlookOAuthSettings.cs" />
     <Compile Include="Services\ServerPresets.cs" />
     <Compile Include="Services\SocketTransport.cs" />
     <Compile Include="ViewModels\MainViewModel.cs" />

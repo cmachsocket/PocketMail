@@ -85,3 +85,18 @@
 - **Windows Home 运行模拟器**：不可行（无 Hyper-V Platform）。不要反复尝试下载 EmulatorSetup.exe 或折腾 Hyper-V 脚本；直接说明限制并采用 x86 + 真机。
 - **把“能编译”当“能用”**：必须走 Phase 5/7；未做的验证在报告里明确列为未验证。
 - **把新 SDK 编译通过当成 14393 兼容**：永远以 VS2015 构建 + 14393 头文件核对为准。
+
+## G. 多账户 / OAuth / 本地部署实测补充（PocketMail 多账户阶段）
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| VS2015 编译报 `System.Security.Cryptography` 不存在 / 找不到 `RandomNumberGenerator` 等 | UWP 5.1.0 默认引用的 .NET 表面较小，不能照搬桌面 .NET 的加密 API | 不引入该命名空间：需要 SHA-256 时写纯托管实现（按 FIPS 180-4，已用 RFC 7636 向量验证）；需要随机字节时用 `Guid.NewGuid().ToByteArray()` 等替代并说明强度取舍，或显式添加对应 NuGet 包 |
+| 代码用 `WebAuthenticationResult.ErrorDetail` 报 CS1061 | 14393 的 `WebAuthenticationResult` 只有 `ResponseStatus` / `ResponseData` / `ResponseError` 等成员，没有 `ErrorDetail` | 只用 14393 已有成员；失败提示用 `ResponseStatus` |
+| 新增 `.cs` 文件后 VS2015 报找不到类型/命名空间（文件明明存在） | 旧式 csproj 必须显式列出 `<Compile Include="..." />`；桌面测试工程也只链接了旧文件 | 新文件同时加入 `PocketMail.csproj` 的 `Compile` 项和 `tests\ProtocolTests\ProtocolTests.csproj` 的 `Compile` 链接 |
+| 用旧式 `project.json` 的工程在桌面测试项目里引用新源码后编译失败 | 测试工程是 SDK 风格但显式 `Compile Include` 列表，不会自动包含新文件 | 每个新增的纯 C# service（如 `MailHub.cs`、`AggregateInbox.cs`）都要加到测试 csproj |
+| 不经 VS 调试直接启动本地 x86 注册包后登录报“无法连接到 127.0.0.1:端口” | 正常启动的 UWP 默认无回环豁免（VS 调试会话会自动加） | `cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=<小写包族名>"`（例 `pocketmail.mail_xxx`，经 cmd 调用且用小写），测试后 `-d` 移除 |
+| 本地运行起来还是旧代码/旧布局 | `Add-AppxPackage` 仍指向旧的 `bin\...\AppX` 注册；或 `dotnet run --no-build` 用了旧二进制 | 先停进程、`Remove-AppxPackage`，再 `Add-AppxPackage -Register <bin\x86\Debug\AppxManifest.xml>`；测试工程先 `dotnet build -c Release` 再直接运行 exe |
+| 手机偶尔首屏卡死，Portal 看不出原因 | 启动路径在首帧前同步访问 `PasswordVault` / `LocalSettings`，或 UI 线程同步 `_gate.Wait()`；Portal 只能看进程存活/崩溃转储 | 首屏只做 `LocalSettings` 轻量判断并先渲染；`PasswordVault` 读写移到 `Task.Run`（COM 单元异常回退 UI 线程）；用户可见延迟放到 `OnNavigatedTo` 的 `await Task.Delay(40)` 之后；用 `LogoutAsync`（`WaitAsync`）替换同步 `Wait()`；给初始化加 generation 计数与错误+重试状态 |
+| 刷新列表后标题/开关仍按旧的“聚合/单账户”模式工作 | 重置状态后只填了列表，没同步设置 `_isAggregate` / `_selectedFolder` / `_folderTitle` 等字段 | 用统一的 `SetSelectionState(aggregate, account, folder)` 同时设置字段并触发属性通知，所有分支（默认、恢复、切换）都走它 |
+| 多账户/聚合/垃圾邮件开关 UI 自动化点击无效 | 折叠侧栏中的元素仍在 UIA 树里但 `IsOffscreen=true`、坐标无效；`Get-Texts` 不含 Edit 文本 | 先确认侧栏已展开再操作（检查控件 `IsOffscreen`）；文本框/下拉框用 `Get-TextById` / 值模式读取，不要只靠可见文本列表 |
+| OAuth 协议逻辑难以真机/真实服务测试 | 没有 Azure 应用与真实账号时无法走浏览器授权 | 把 `OAuthClient` 设计为可注入 `HttpMessageHandler`，用假处理器验证授权码交换/刷新/错误映射；把 `OAuth2` 纯函数（PKCE、URL、重定向解析、XOAUTH2 串）单独测；IMAP/SMTP 假服务器加 XOAUTH2（SASL-IR 与两步式）覆盖认证路径 |

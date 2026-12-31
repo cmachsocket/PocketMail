@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using PocketMail.Models;
 using PocketMail.Services;
@@ -10,17 +12,20 @@ using Windows.UI.Xaml.Navigation;
 
 namespace PocketMail
 {
-    /// <summary>Message list page: folder pane (SplitView) + inbox style list + overlays for loading/empty/errors.</summary>
+    /// <summary>Message list page: account/folder pane (SplitView) + aggregated or per-folder message list.</summary>
     public sealed partial class MainPage : Page
     {
         private bool _suppressFolderSelection;
         private bool _navigatingToAccount;
+        private bool _firstFramePending = true;
+        private bool _suppressJunkToggle;
+        private int _initGeneration;
 
         public MainViewModel ViewModel { get; private set; }
 
         public MainPage()
         {
-            ViewModel = new MainViewModel(((App)Application.Current).Session);
+            ViewModel = new MainViewModel(((App)Application.Current).Hub);
             this.InitializeComponent();
         }
 
@@ -31,6 +36,16 @@ namespace PocketMail
             base.OnNavigatedTo(e);
             _navigatingToAccount = false;
             SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
+
+            // Important for Windows 10 Mobile startup: let this page render its first frame before doing
+            // any storage (PasswordVault) or network work. Previously OnNavigatedTo synchronously read
+            // PasswordVault / built the busy state before the first frame, which could leave the splash
+            // screen frozen on slow devices.
+            if (_firstFramePending)
+            {
+                _firstFramePending = false;
+                await Task.Delay(40);
+            }
             await InitializePageAsync();
         }
 
@@ -38,49 +53,71 @@ namespace PocketMail
         {
             base.OnNavigatedFrom(e);
             SystemNavigationManager.GetForCurrentView().BackRequested -= OnBackRequested;
+            _initGeneration++;
         }
 
         private async Task InitializePageAsync()
         {
+            int gen = ++_initGeneration;
+
             // Fallback: the account was removed while this (cached) page was alive.
-            if (!AccountStore.HasAccount)
+            if (!AccountStore.HasAccounts)
             {
                 await RedirectToAccountPageAsync();
                 return;
             }
-            MailAccount account = AccountStore.Load();
-            if (account == null || string.IsNullOrEmpty(account.Email) || string.IsNullOrEmpty(account.Password))
+
+            // Read saved accounts on a worker thread: PasswordVault calls are synchronous and must not block
+            // the UI thread (also keeps the first screen responsive if the vault service is slow).
+            List<MailAccount> accounts;
+            try
+            {
+                accounts = await AccountStore.LoadAllAsync();
+            }
+            catch (Exception ex)
+            {
+                if (gen != _initGeneration) return;
+                ViewModel.ErrorMessage = "读取已保存的账户失败：" + ex.Message;
+                return;
+            }
+            if (gen != _initGeneration) return;
+            if (accounts == null || accounts.Count == 0)
             {
                 await RedirectToAccountPageAsync();
                 return;
             }
+
+            _suppressJunkToggle = true;
+            IncludeJunkCheckBox.IsChecked = AccountStore.IncludeJunkInAggregate;
+            _suppressJunkToggle = false;
+            ViewModel.IncludeJunk = AccountStore.IncludeJunkInAggregate;
 
             // Apply a deletion reported by MessagePage before refreshing the list.
             bool refreshAfterSend = App.PendingListRefresh;
             App.PendingListRefresh = false;
 
-            await ViewModel.LoadAccountAsync(account);
-            ApplyPendingDeletion();
+            // Always consume pending deletion state even if its account is gone.
+            string pendingAccount = App.PendingDeletedAccount;
+            MailFolder pendingFolder = App.PendingDeletedFolder;
+            uint? pendingUid = App.PendingDeletedUid;
+            App.PendingDeletedAccount = null;
+            App.PendingDeletedFolder = null;
+            App.PendingDeletedUid = null;
+
+            await ViewModel.LoadAccountsAsync(accounts, CancellationToken.None);
+            if (gen != _initGeneration) return;
+
+            if (pendingUid.HasValue && pendingFolder != null)
+            {
+                ViewModel.RemoveMessageFromServer(pendingAccount, pendingFolder, pendingUid.Value);
+            }
             SyncFolderSelection();
 
-            if (refreshAfterSend && ViewModel.SelectedFolder != null && !ViewModel.IsBusy)
+            if (refreshAfterSend && !ViewModel.IsBusy && (ViewModel.IsAggregateMode || ViewModel.SelectedFolder != null))
             {
                 await ViewModel.RefreshAsync();
+                if (gen != _initGeneration) return;
                 SyncFolderSelection();
-            }
-        }
-
-        private void ApplyPendingDeletion()
-        {
-            if (!App.PendingDeletedUid.HasValue) return;
-            uint uid = App.PendingDeletedUid.Value;
-            MailFolder folder = App.PendingDeletedFolder;
-            App.PendingDeletedUid = null;
-            App.PendingDeletedFolder = null;
-            if (folder != null && ViewModel.SelectedFolder != null &&
-                string.Equals(folder.FullName, ViewModel.SelectedFolder.FullName, StringComparison.OrdinalIgnoreCase))
-            {
-                ViewModel.RemoveMessageFromServer(uid);
             }
         }
 
@@ -96,25 +133,36 @@ namespace PocketMail
             await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, delegate { Frame.Navigate(typeof(AccountPage)); });
         }
 
-        /// <summary>Keeps the ListView selection in sync with the folder that is actually loaded.</summary>
+        /// <summary>Keeps the ListView selection in sync with the view that is actually loaded.</summary>
         private void SyncFolderSelection()
         {
             _suppressFolderSelection = true;
             try
             {
-                MailFolder selected = ViewModel.SelectedFolder;
-                if (selected == null)
-                {
-                    FolderList.SelectedItem = null;
-                    return;
-                }
                 FolderItem match = null;
-                for (int i = 0; i < ViewModel.Folders.Count; i++)
+                if (ViewModel.IsAggregateMode)
                 {
-                    if (string.Equals(ViewModel.Folders[i].Folder.FullName, selected.FullName, StringComparison.OrdinalIgnoreCase))
+                    for (int i = 0; i < ViewModel.Folders.Count; i++)
                     {
-                        match = ViewModel.Folders[i];
-                        break;
+                        if (ViewModel.Folders[i].IsAggregate) { match = ViewModel.Folders[i]; break; }
+                    }
+                }
+                else
+                {
+                    MailFolder selected = ViewModel.SelectedFolder;
+                    if (selected != null)
+                    {
+                        for (int i = 0; i < ViewModel.Folders.Count; i++)
+                        {
+                            FolderItem item = ViewModel.Folders[i];
+                            if (item.Kind != FolderItemKind.Folder) continue;
+                            if (!string.Equals(item.AccountEmail, ViewModel.SelectedAccountEmail, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (string.Equals(item.Folder.FullName, selected.FullName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                match = item;
+                                break;
+                            }
+                        }
                     }
                 }
                 FolderList.SelectedItem = match;
@@ -134,13 +182,42 @@ namespace PocketMail
             if (_suppressFolderSelection) return;
             FolderItem item = FolderList.SelectedItem as FolderItem;
             if (item == null) return;
-            FolderSplitView.IsPaneOpen = false;
-            MailFolder folder = item.Folder;
-            if (ViewModel.SelectedFolder != null &&
-                string.Equals(ViewModel.SelectedFolder.FullName, folder.FullName, StringComparison.OrdinalIgnoreCase))
+            if (!item.IsSelectable)
+            {
+                // Account headers are not selectable views; restore the current selection.
+                SyncFolderSelection();
                 return;
-            await ViewModel.SelectFolderAsync(folder);
+            }
+            FolderSplitView.IsPaneOpen = false;
+            if (item.IsAggregate)
+            {
+                if (ViewModel.IsAggregateMode) return;
+                await ViewModel.SelectAggregateAsync();
+                SyncFolderSelection();
+                return;
+            }
+            if (item.Folder == null) return;
+            if (!ViewModel.IsAggregateMode &&
+                string.Equals(ViewModel.SelectedAccountEmail, item.AccountEmail, StringComparison.OrdinalIgnoreCase) &&
+                ViewModel.SelectedFolder != null &&
+                string.Equals(ViewModel.SelectedFolder.FullName, item.Folder.FullName, StringComparison.OrdinalIgnoreCase))
+                return;
+            await ViewModel.SelectFolderAsync(item.AccountEmail, item.Folder);
             SyncFolderSelection();
+        }
+
+        private async void OnIncludeJunkClick(object sender, RoutedEventArgs e)
+        {
+            if (_suppressJunkToggle) return;
+            bool include = IncludeJunkCheckBox.IsChecked == true;
+            if (AccountStore.IncludeJunkInAggregate == include) return;
+            AccountStore.IncludeJunkInAggregate = include;
+            ViewModel.IncludeJunk = include;
+            if (ViewModel.IsAggregateMode && !ViewModel.IsBusy)
+            {
+                await ViewModel.RefreshAsync();
+                SyncFolderSelection();
+            }
         }
 
         private void OnMenuClick(object sender, RoutedEventArgs e)
@@ -162,7 +239,7 @@ namespace PocketMail
 
         private async void OnComposeClick(object sender, RoutedEventArgs e)
         {
-            if (AppHost.Session.Account == null)
+            if (!AppHost.Hub.HasSessions)
             {
                 await RedirectToAccountPageAsync();
                 return;
@@ -173,9 +250,15 @@ namespace PocketMail
         private void OnMessageClick(object sender, ItemClickEventArgs e)
         {
             MailListItem item = e.ClickedItem as MailListItem;
-            MailFolder folder = ViewModel.SelectedFolder;
-            if (item == null || folder == null) return;
-            Frame.Navigate(typeof(MessagePage), new MessagePageArgs { Item = item, Folder = folder });
+            if (item == null) return;
+            MailFolder folder = item.Folder ?? ViewModel.SelectedFolder;
+            if (folder == null) return;
+            Frame.Navigate(typeof(MessagePage), new MessagePageArgs
+            {
+                Item = item,
+                Folder = folder,
+                AccountEmail = string.IsNullOrEmpty(item.AccountEmail) ? ViewModel.SelectedAccountEmail : item.AccountEmail
+            });
         }
 
         private async void OnLoadMoreClick(object sender, RoutedEventArgs e)

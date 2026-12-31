@@ -32,6 +32,13 @@ namespace PocketMail.Services
 
         public static IList<MailServerPreset> All { get { return Presets; } }
 
+        /// <summary>Presets whose servers accept Microsoft OAuth (XOAUTH2) with an Outlook/Microsoft 365 account.</summary>
+        public static bool IsMicrosoftOAuthPreset(string key)
+        {
+            return string.Equals(key, "outlook", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(key, "office365", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static MailServerPreset FindByKey(string key)
         {
             if (string.IsNullOrEmpty(key)) return null;
@@ -215,7 +222,21 @@ namespace PocketMail.Services
                 SmtpHost = "smtp-mail.outlook.com",
                 SmtpPort = 587,
                 SmtpSecurity = MailSecurity.StartTls,
-                Hint = "微软已逐步停用个人邮箱的密码登录方式；如果提示登录失败，请在账户安全设置中开启两步验证并生成应用密码，或改用其他支持密码/授权码登录的邮箱。"
+                Hint = "Outlook / Hotmail 推荐勾选上方「使用 Microsoft 账户授权登录（OAuth）」；也可以关闭 OAuth 改用应用密码（账户安全设置中开启两步验证后生成）。"
+            });
+
+            list.Add(new MailServerPreset
+            {
+                Key = "office365",
+                Title = "Office 365 / Microsoft 365",
+                Domains = new string[0],
+                ImapHost = "outlook.office365.com",
+                ImapPort = 993,
+                ImapSecurity = MailSecurity.SslTls,
+                SmtpHost = "smtp.office365.com",
+                SmtpPort = 587,
+                SmtpSecurity = MailSecurity.StartTls,
+                Hint = "公司或学校 Microsoft 365 邮箱：推荐勾选「使用 Microsoft 账户授权登录（OAuth）」；管理员未禁用基本认证时也可使用应用密码。"
             });
 
             list.Add(new MailServerPreset
@@ -229,7 +250,7 @@ namespace PocketMail.Services
                 SmtpHost = "smtp.gmail.com",
                 SmtpPort = 587,
                 SmtpSecurity = MailSecurity.StartTls,
-                Hint = "Gmail 通常要求 OAuth 登录或应用专用密码。本应用未实现 OAuth；如果无法登录，请改用其他邮箱或在 Google 账户中开启两步验证后生成应用专用密码。"
+                Hint = "Gmail 通常要求 OAuth 登录或应用专用密码。本应用尚未接入 Google OAuth；如果无法登录，请在 Google 账户中开启两步验证后生成应用专用密码填入密码框。"
             });
 
             list.Add(new MailServerPreset

@@ -1,6 +1,6 @@
 # 轻邮 PocketMail
 
-一个用 **Visual Studio 2015** 开发的 Windows Phone / Windows 10 UWP 邮箱客户端（C# + XAML，单账户）。
+一个用 **Visual Studio 2015** 开发的 Windows Phone / Windows 10 UWP 邮箱客户端（C# + XAML，多账户 + 聚合收件箱 + Microsoft OAuth）。
 
 - **项目位置**：`C:\Users\cmach_socket\source\repos\PocketMail`
 - **解决方案**：`PocketMail.sln`（VS2015，Format Version 12.00）
@@ -10,14 +10,17 @@
 
 ## 功能
 
-- 邮箱账户配置与登录验证：邮箱地址、发件人名称、密码/授权码；内置 QQ、163、126、yeah.net、139、新浪、阿里、Outlook/Hotmail、Gmail、iCloud、Yahoo 等常用服务商预设，支持自动识别域名与完全手动配置（IMAP / SMTP 主机、端口、SSL/TLS、STARTTLS、不加密、登录用户名）。
-- 密码使用系统 `PasswordVault` 保存，其余设置保存在 `ApplicationData.LocalSettings`。
+- **多邮箱账户**：可保存并同时登录多个邮箱账户；「账户设置」页显示已保存账户列表，可点选编辑、点「＋ 添加新账户」新增、或带确认地移除账户。密码、访问令牌与刷新令牌使用系统 `PasswordVault` 保存（按账户区分），其余设置保存在 `ApplicationData.LocalSettings`（旧版单账户数据首次加载时自动迁移）。
+- **聚合收件箱（可选包含垃圾邮件）**：侧栏首项为「聚合收件箱」，把各账户的收件箱按时间倒序合并显示，每行显示所属账户徽标；多账户时默认进入聚合收件箱。侧栏底部的「聚合时包含垃圾邮件」复选框可切换是否同时合并各账户的垃圾邮件文件夹，开关状态会持久化。
+- 邮箱账户配置与登录验证：邮箱地址、发件人名称、密码/授权码；内置 QQ、163、126、yeah.net、139、新浪、阿里、Outlook/Hotmail、Office 365 / Microsoft 365、Gmail、iCloud、Yahoo 等常用服务商预设，支持自动识别域名与完全手动配置（IMAP / SMTP 主机、端口、SSL/TLS、STARTTLS、不加密、登录用户名）。
+- **Outlook OAuth 2.0（XOAUTH2）**：Outlook / Hotmail 与 Office 365 预设提供「使用 Microsoft 账户授权登录（OAuth）」复选框，通过 `WebAuthenticationBroker` + 授权码 + PKCE 获取访问/刷新令牌，IMAP `AUTHENTICATE XOAUTH2` 与 SMTP `AUTH XOAUTH2` 使用访问令牌，令牌过期时自动用刷新令牌续期并写回存储。OAuth 客户端 ID 为占位符（见下文配置步骤），未配置时可继续使用密码/应用密码登录。
+- 写邮件页在存在多个账户时显示「发件人」下拉框，可选择用哪个账户发送并保存草稿；从聚合列表回复/转发时自动使用该邮件所属的账户。
 - 文件夹列表（SplitView 侧栏）：自动识别收件箱、已发送、草稿箱、已删除、垃圾邮件、归档（优先使用 `\Sent` 等 special-use 属性，其次按常见中英文名称匹配），支持中文/自定义文件夹（IMAP 修改版 UTF-7）。
 - 邮件列表：每页 25 封、由新到旧、加载更多、刷新、未读加粗/未读色条、星标、发件人首字头像、相对日期。
 - 邮件详情：拉取完整 MIME 内容，自动解析纯文本 / HTML / `multipart/alternative` / `multipart/related` / `multipart/mixed` / `multipart/signed`，GBK/GB2312/GB18030/Big5 等编码，RFC 2047 编码头、RFC 2231 参数、base64 / quoted-printable；`cid:` 内嵌图片自动转成 `data:` 直接显示；HTML 经脚本/事件属性清理后交给 WebView 渲染。
 - 附件：详情页点击附件通过 `FileSavePicker` 保存；写信页通过 `FileOpenPicker` 多选添加（单个 ≤ 20 MB、总计 ≤ 25 MB、最多 10 个）。
 - 写邮件 / 回复 / 全部回复 / 转发：自动填写收件人、主题前缀（`Re:` / `Fwd:`，不重复添加）、引用正文、`In-Reply-To` / `References`，转发保留附件。
-- 发送：SMTP（AUTH LOGIN / PLAIN、SSL/TLS、STARTTLS），发送成功后在后台把副本 `APPEND` 到「已发送」；发送后提示副本保存结果。
+- 发送：SMTP（AUTH LOGIN / PLAIN，或 OAuth 账户的 AUTH XOAUTH2；SSL/TLS、STARTTLS），发送成功后在后台把副本 `APPEND` 到「已发送」；发送后提示副本保存结果。
 - 草稿：保存到「草稿箱」（带 `\Draft` 标记并保留密送头）。
 - 删除：移动到「已删除」（优先 `MOVE`，否则 `COPY + \Deleted + EXPUNGE`），在「已删除」中永久删除（`UID EXPUNGE` / `EXPUNGE`）。
 - 已读/未读、星标切换；在列表与详情之间同步状态。
@@ -36,11 +39,11 @@ PocketMail/
 │  ├─ project.json               VS2015 / NuGet 3.x 依赖与运行时（含 ARM/AOT）
 │  ├─ Package.appxmanifest       应用清单（internetClient 能力、手机身份、磁贴与启动画面）
 │  ├─ Properties/Default.rd.xml  .NET Native 运行时指令（ARM Debug / 全部 Release 使用）
-│  ├─ App.xaml(.cs)              应用入口、全局样式、MailSession 单例；按是否已配置账户选择首屏
-│  ├─ MainPage.xaml(.cs)         邮件列表 + 文件夹侧栏
-│  ├─ MessagePage.xaml(.cs)      邮件详情
-│  ├─ ComposePage.xaml(.cs)      写邮件 / 回复 / 转发
-│  ├─ AccountPage.xaml(.cs)      账户设置
+│  ├─ App.xaml(.cs)              应用入口、全局样式、MailHub（多账户会话集合）；按是否已配置账户选择首屏
+│  ├─ MainPage.xaml(.cs)         邮件列表 + 文件夹/账户侧栏 + 聚合收件箱 + 垃圾邮件开关
+│  ├─ MessagePage.xaml(.cs)      邮件详情（按账户选择会话）
+│  ├─ ComposePage.xaml(.cs)      写邮件 / 回复 / 转发（多账户时可选择发件账户）
+│  ├─ AccountPage.xaml(.cs)      账户管理（列表、添加、编辑、移除、Outlook OAuth 授权）
 │  ├─ Assets/                    磁贴、应用商店与启动画面 PNG
 │  ├─ Strings/zh-CN|en-US/Resources.resw  中英文资源字符串（同时保证 PRI 生成无警告）
 │  ├─ Common/                    ObservableObject、错误提示映射、格式化工具
@@ -48,18 +51,22 @@ PocketMail/
 │  ├─ ViewModels/                MainViewModel
 │  ├─ Services/
 │  │  ├─ SocketTransport.cs      UWP StreamSocket 传输（TLS 1.2 / STARTTLS）
-│  │  ├─ MailSession.cs          会话层：登录、分页、标记、删除、发送、草稿、自动重连
-│  │  ├─ ServerPresets.cs        服务商预设
-│  │  └─ AccountStore.cs         LocalSettings + PasswordVault 持久化
+│  │  ├─ MailSession.cs          会话层：登录、OAuth 令牌续期、分页、标记、删除、发送、草稿、自动重连
+│  │  ├─ MailHub.cs              按邮箱地址管理多个 MailSession
+│  │  ├─ AggregateInbox.cs       聚合收件箱：多账户合并排序、去重、分页、可选垃圾邮件、单账户失败不拖累其它账户
+│  │  ├─ ServerPresets.cs        服务商预设（含 Outlook / Office 365）
+│  │  ├─ OutlookOAuthSettings.cs Outlook OAuth 客户端 ID / 租户占位配置
+│  │  └─ AccountStore.cs         多账户 LocalSettings + PasswordVault 持久化（含异步包装）
 │  └─ Protocol/                  纯 C# 协议层（不依赖 UWP，可单独测试）
 │     ├─ IMailTransport.cs / BufferedTransport.cs   流抽象、超时、按行/字面量读取
-│     ├─ ImapClient.cs / ImapModels.cs / ImapUtf7.cs  IMAP4rev1（UIDPLUS、MOVE、ID、STARTTLS）
-│     ├─ SmtpClient.cs             SMTP 提交（AUTH LOGIN/PLAIN、STARTTLS、点填充）
+│     ├─ ImapClient.cs / ImapModels.cs / ImapUtf7.cs  IMAP4rev1（UIDPLUS、MOVE、ID、STARTTLS、XOAUTH2）
+│     ├─ SmtpClient.cs             SMTP 提交（AUTH LOGIN/PLAIN/XOAUTH2、STARTTLS、点填充）
+│     ├─ OAuthClient.cs           OAuth 2.0 授权码 + PKCE、令牌交换/刷新、XOAUTH2 串构造
 │     ├─ MimeParser.cs / MimeHeaders.cs / MimeModels.cs  MIME 解析
 │     ├─ MimeBuilder.cs / ComposeFactory.cs              组信与回复/转发草稿
 │     └─ TextUtil.cs / MailExceptions.cs                 编码、RFC 2047/2231、HTML、日期、异常
 └─ tests/ProtocolTests/          桌面端验证用控制台测试（net10.0，不参与 VS2015 解决方案）
-   ├─ Program.cs                  417 项断言
+   ├─ Program.cs                  537 项断言
    ├─ FakeImapServer.cs / FakeSmtpServer.cs  本地回环的假 IMAP / SMTP 服务器（测试与 `--serve` 界面联调共用）
    ├─ TcpTransport.cs (TestSupport.cs)       TcpClient + SslStream 传输实现
    └─ ProtocolTests.csproj         以链接方式编译 PocketMail/Protocol 等源码
@@ -90,10 +97,11 @@ PocketMail/
 
 ## 账户登录说明（重要）
 
-- 本应用通过 **IMAP + SMTP** 使用「邮箱地址 + 密码/授权码」登录，**没有实现 OAuth 2.0 网页授权**。
+- 本应用通过 **IMAP + SMTP** 登录：默认使用「邮箱地址 + 密码/授权码」；**Outlook / Office 365 预设另支持 OAuth 2.0（XOAUTH2）网页授权**。同一个应用可保存多个账户，各自独立登录并共用聚合收件箱。
 - **QQ 邮箱、网易 163/126/yeah.net 邮箱**：必须先在网页版设置中开启 IMAP/SMTP 服务，生成**授权码**，在密码框中填写授权码（不是登录密码）。
 - **139、新浪、阿里邮箱**：通常需在网页版开启 IMAP/SMTP 服务后使用登录密码或专用密码/授权码。
-- **Gmail、Outlook/Hotmail、iCloud、Yahoo**：部分账户已停用或限制基础密码认证，通常需要应用专用密码，或只能使用 OAuth。若提示登录失败，请改用仍支持授权码登录的邮箱。应用内账户页对每个服务商都有对应的提示文字。
+- **Outlook / Hotmail / Live / MSN、Office 365 / Microsoft 365**：微软已逐步停用个人邮箱的基础密码认证。推荐选择 Outlook / Office 365 预设后勾选「使用 Microsoft 账户授权登录（OAuth）」（需先按下文配置 OAuth 客户端 ID）；也可以尝试在微软账户安全设置中开启两步验证并生成**应用密码**填到密码框，失败时请改用 OAuth 或更换邮箱。
+- **Gmail、iCloud、Yahoo**：部分账户已停用或限制基础密码认证，通常需要应用专用密码；若提示登录失败，请改用仍支持授权码登录的邮箱。应用内账户页对每个服务商都有对应的提示文字。
 - 登录用户名默认等于邮箱地址；少数企业邮箱需要单独填写用户名，可在「手动配置服务器」中修改。
 - 用户名/密码、文件夹名中的非 ASCII 字符支持有限：IMAP `LOGIN` 使用 ASCII 引号字符串，中文密码/非 ASCII 用户名可能无法登录；SMTP 地址要求为 ASCII（不支持 SMTPUTF8）。
 
@@ -107,11 +115,24 @@ PocketMail/
 | 新浪邮箱 | imap.sina.com:993 SSL/TLS | smtp.sina.com:465 SSL/TLS |
 | 阿里邮箱 | imap.aliyun.com:993 SSL/TLS | smtp.aliyun.com:465 SSL/TLS |
 | Outlook / Hotmail | imap-mail.outlook.com:993 SSL/TLS | smtp-mail.outlook.com:587 STARTTLS |
+| Office 365 / Microsoft 365 | outlook.office365.com:993 SSL/TLS | smtp.office365.com:587 STARTTLS |
 | Gmail | imap.gmail.com:993 SSL/TLS | smtp.gmail.com:587 STARTTLS |
 | iCloud | imap.mail.me.com:993 SSL/TLS | smtp.mail.me.com:587 STARTTLS |
 | Yahoo | imap.mail.yahoo.com:993 SSL/TLS | smtp.mail.yahoo.com:465 SSL/TLS |
 
 其他域名在「自动识别」下按 `imap.<域名>:993` / `smtp.<域名>:465` 猜测，可在「手动配置服务器」中覆盖。
+
+### Outlook OAuth 2.0 配置（可选）
+
+应用不内置任何客户端密钥或客户端 ID（`PocketMail/Services/OutlookOAuthSettings.cs` 中 `ClientId = ""` 为占位符），因此**不配置时 OAuth 复选框会提示尚未配置**，但 Outlook / Office 365 仍可用应用密码方式登录。启用 OAuth 的步骤：
+
+1. 在 Azure 门户（Microsoft Entra ID → 应用注册）注册一个应用，账户类型选择支持个人 Microsoft 账户与组织账户（`common` 租户）。
+2. 添加**移动和桌面应用程序**平台，重定向 URI 设为 `https://login.microsoftonline.com/common/oauth2/nativeclient`（与 `OAuthConfig.MicrosoftNativeRedirectUri` 一致）；这是公共客户端，不需要客户端密码。
+3. 添加委派权限：`offline_access`、`IMAP.AccessAsUser.All`、`SMTP.Send`（Graph 与 Office 365 Exchange Online 权限下均可），并授予管理员同意（组织账户需要）。
+4. 把应用（客户端）ID 填入 `PocketMail/Services/OutlookOAuthSettings.cs` 的 `ClientId`（如使用非 `common` 租户，同时修改 `Tenant`），重新构建。
+5. 账户页选择「Outlook / Hotmail」或「Office 365 / Microsoft 365」预设，勾选「使用 Microsoft 账户授权登录（OAuth）」，点击「登录并保存」后由 `WebAuthenticationBroker` 打开微软登录页；授权成功后应用用授权码 + PKCE 换取访问/刷新令牌，再以 `AUTHENTICATE XOAUTH2` / `AUTH XOAUTH2` 验证 IMAP/SMTP。访问令牌过期时用刷新令牌自动续期并写回 `PasswordVault`。
+
+注意：OAuth 交互流程需要真实微软账户与客户端 ID，**本次未在真机/真实微软服务上验证**；协议层的 PKCE、授权 URL、令牌交换/刷新、IMAP/SMTP XOAUTH2 已由假 HTTP 处理器与假服务器测试覆盖（`OAuth2 helpers & token client`、`ImapClient XOAUTH2`、`SmtpClient XOAUTH2`、`MailSession OAuth refresh & logout`）。
 
 ## 协议层与测试
 
@@ -124,7 +145,9 @@ PocketMail/
 - 回复 / 全部回复 / 转发的收件人、主题前缀、引用、附件与 `References`；
 - SMTP：AUTH LOGIN / PLAIN、错误密码、无 AUTH、拒绝收件人、DATA 点填充与还原、554 拒绝、STARTTLS、隐式 TLS、连接失败；
 - IMAP：CAPABILITY、LOGIN 失败、LIST（含中文文件夹、`\Noselect`）、SELECT / EXAMINE、FETCH 头部摘要（字面量解析、FLAGS、INTERNALDATE、日期回退）、UID FETCH 全文、STORE、MOVE、`COPY + EXPUNGE` 回退路径、UID EXPUNGE、APPEND、ID（网易要求）、STARTTLS、隐式 TLS、LOGOUT；
-- `MailSession` 端到端：登录、文件夹映射与排序、60 封邮件分页（25/25/10）、全文、已读/星标、删除到已删除及永久删除、带密送与两个附件的发送及 SMTP 字节校验、已发送副本、失败不落副本、草稿、断线后读操作自动重连、STARTTLS 模式下的完整收发。
+- `MailSession` 端到端：登录、文件夹映射与排序、60 封邮件分页（25/25/10）、全文、已读/星标、删除到已删除及永久删除、带密送与两个附件的发送及 SMTP 字节校验、已发送副本、失败不落副本、草稿、断线后读操作自动重连、STARTTLS 模式下的完整收发；
+- OAuth 2.0 / XOAUTH2：PKCE（RFC 7636 测试向量）、XOAUTH2 初始响应、授权 URL、重定向解析（state 校验与错误）、令牌交换/刷新/错误映射（假 `HttpMessageHandler`）、`MailAccount` OAuth 选项、IMAP XOAUTH2（SASL-IR 与两步式、错误令牌）、SMTP XOAUTH2（成功/错误/未提供机制）、`MailSession` 过期令牌自动刷新与 `AccountUpdated`、`LogoutAsync`；
+- 多账户与聚合：`MailHub` 多会话登录/查找/移除；`AggregateInboxService` 多账户合并排序、分页（`HasMore`）、去重、可选垃圾邮件开关、单账户失败不影响其它账户结果。
 
 运行方式（需要 .NET 10 SDK，仅用于测试，与 VS2015 无关）：
 
@@ -134,17 +157,27 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj -c Release
 # 可传入名称子串只跑某一组： dotnet run --project tests\ProtocolTests -c Release -- ImapClient
 ```
 
-当前结果：**417 项检查全部通过**（`TOTAL: 417 passed, 0 failed`）。
+当前结果：**537 项检查全部通过**（`TOTAL: 537 passed, 0 failed`）。
 
 **配合假服务器在本机联调真实 UWP 界面：**
 
 ```powershell
-# 在后台启动假 IMAP（14300）与假 SMTP（25250），预置 5 封收件箱邮件及已发送/草稿示例
+# 在后台启动假 IMAP（14300）与假 SMTP（25250），预置收件箱 5 封、已发送、草稿、以及 1 封垃圾邮件示例
 tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
+# 可再启动一个不同账号/端口的假服务器用于多账户联调（参数：imap 端口、smtp 端口、用户名、密码）
+tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14301 25251 second@example.com password123
 ```
 
-然后在 VS2015 里用 `Debug|x86` 在「本地计算机」运行应用（需保持 VS 调试，UWP 调试会话才有回环访问权限），在账户页填写：
-邮箱 `user@example.com`、密码 `password123`、勾选「手动配置服务器」、IMAP `127.0.0.1:14300`（不加密）、SMTP `127.0.0.1:25250`（不加密），即可体验登录、收件箱、读信、回复、发送、已发送副本等完整流程；测试完成后在账户页「移除已保存的账户」即可清除本机保存的测试账户。
+在账户页手动配置 127.0.0.1:14300 / 25250（不加密）即可完成登录、收件箱、读信、回复、发送、草稿、删除等流程；要验证多账户与聚合收件箱，再在账户设置中「＋ 添加新账户」添加第二个账户（127.0.0.1:14301 / 25251）。
+
+如果**不通过 VS2015 调试**、而是用 `Add-AppxPackage -Register` 直接运行本地 x86 构建（如 `dotnet`/MSBuild 的 `bin\x86\Debug\AppxManifest.xml` 布局注册）连接本机回环假服务器，需要先给包添加回环豁免（测试后移除）：
+
+```powershell
+cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=pocketmail.mail_2n7kbm4x0d6ng"
+# 测试结束移除： cmd /c "CheckNetIsolation.exe LoopbackExempt -d -n=pocketmail.mail_2n7kbm4x0d6ng"
+```
+
+测试完成后在账户设置中移除测试账户即可清除本机保存的测试数据。
 
 ## 构建验证与兼容性
 
@@ -161,14 +194,26 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
     - 删除邮件 → 确认框提示将移到「已删除」→ 列表行消失 →「已删除」中出现该邮件 → 在「已删除」再次删除 → 确认框提示将永久删除 → 该文件夹变为空状态；
     - 输入错误密码 → 页面顶部显示中文错误提示（`登录失败：…[AUTHENTICATIONFAILED] Invalid credentials…` 及授权码注意事项）；
     - 「账户设置 → 移除已保存的账户」→ 确认后表单清空；重启应用仍直接进入全新的「账户设置」首屏（本机测试账户数据已清除）。
+  - **多账户 / 聚合收件箱 / 发件账户切换 UI 走查（本地 x86 + 两个假服务器，UIA 自动化）**：
+    - 首屏正常渲染「账户设置」；手动配置 127.0.0.1:14300 / 25250（`user@example.com` / `password123`，显示名「主账户」）登录成功，单账户时收件箱直接显示该账户邮件，标题为该账户「收件箱」；
+    - 进入账户设置，已保存账户列表显示「主账户 <user@example.com>」；点「＋ 添加新账户」后表单清空，添加第二个账户 `second@example.com`（127.0.0.1:14301 / 25251，显示名「第二账户」）成功；
+    - 返回主页面：账户标题变为「2 个账户」，侧栏显示「聚合收件箱」以及两个账户分组（组头 ＋ 各自文件夹），默认选中聚合并把两个账户的收件箱按时间合并为 10 行，每行带所属账户徽标；页面标题为「聚合收件箱」；
+    - 勾选侧栏底部「聚合时包含垃圾邮件」：聚合列表刷新为 12 行，两个账户各多出 1 封「限时优惠（垃圾邮件示例）」；切到某账户的「垃圾邮件」文件夹只显示该账户的垃圾邮件，再切回「聚合收件箱」恢复包含垃圾邮件的聚合视图；
+    - 从聚合列表打开「欢迎使用轻邮」进入详情页（正文、回复按钮正常）→ 点「回复」进入写信页：存在多个账户时显示发件人下拉框，默认选中该邮件所属的「第二账户 <second@example.com>」，发件人行显示「发件人：第二账户 <second@example.com>」；切换下拉框到「主账户 <user@example.com>」后发件人行同步更新；
+    - 测试后已停止假服务器并清除本机注册的测试应用数据（本机 `PocketMail` 包已注销、回环豁免已移除）。
 - 新版 MSBuild（VS2026 / MSBuild 18）仍可构建本工程：`Debug|x86`、`Debug|x64` 编译、清单校验、PRI 生成与 `.appx` 打包全部成功（0 警告 0 错误）。`Debug|ARM` 在 MSBuild 18 上只差最后打包一步（新版打包工具要求目标 SDK ≤ 22621 才能打 ARM 包），代码与 XAML 编译正常。
 - **VS2015 / SDK 14393 API 兼容性**：`ContentDialog.CloseButtonText` 与 `ContentDialog.DefaultButton` 属于后续 SDK 才加入的 `IContentDialog2`，Windows 10 SDK 14393 的元数据中并不存在（VS2015 编译会报 CS1061）。应用内所有对话框已改用 14393 就已提供的 `PrimaryButtonText` / `SecondaryButtonText`。在 VS2015 的 `Debug|ARM` 实际编译反馈中，除 4 处 `CloseButtonText` 外没有其它 C# 或 XAML 错误，该问题已修复。
+- **首屏卡死加固（针对真机“首屏偶尔卡死、多次重启恢复”）**：
+  - 现象：在 Lumia 950 上应用偶尔停在首屏无响应，多次重启后恢复；Device Portal 未发现崩溃转储（`CrashDumps: []`）。
+  - 排查：启动路径原先在首帧渲染前于 UI 线程同步访问 `PasswordVault`（`AccountStore.Load` / `HasAccount` 的调用链），另有一处 `MailSession.Logout()` 在 UI 线程同步调用 `_gate.Wait()`（唯一一处同步等待）。
+  - 修复：账户/令牌读取与保存全部改为异步包装（`Task.Run` 执行 `PasswordVault`/设置读写，COM 单元异常时回退 UI 线程）；首屏页面在 `OnNavigatedTo` 先 `await Task.Delay(40)` 让首帧完成渲染后再加载账户；`Logout` 改为 `LogoutAsync`（`WaitAsync`），代码中不再有任何同步等待；初始化用 generation 计数丢弃过期结果，错误显示在页面上可重试。**根因未在真机上被直接证实（无法观察手机屏幕），该修复已通过代码审计与本地 x86 运行验证，待真机复测。**
 - **Windows 10 Mobile 可用性注意点**：
   - ARM 的 Debug/Release 都走 .NET Native（原因见上文）；CoreCLR 调试运行时在本测试机上会以 `0xc0000135` 退出；
   - 首屏按账户状态直接路由（未配置账户 → 账户设置页），不再构建两个页面；
   - `ContentDialog` 只使用 14393 已有的按钮属性（`PrimaryButtonText` / `SecondaryButtonText`），在无 `CloseButtonText` 的运行时上显示正常（已在 14393 目标上验证）；
   - `Properties/Default.rd.xml` 已加入工程（.NET Native 运行时指令，模板默认值）；
   - 代码页（GBK / GB18030 / Big5 等）的注册延迟到首次文本解码（`TextUtil` 静态构造函数）时才执行，App 构造与首屏不承担这部分初始化开销；
+  - 多账户登录按账户顺序进行；首屏先显示聚合/文件夹占位与加载指示，再逐个登录。若某个账户登录失败，其它账户仍会显示，错误以中文提示列在列表上方，可点「重试」或进入账户设置修正；
   - 手机端真机调试运行正常，但受限于没有手机屏幕的远程可视化，**未在真机上完成整套"填写账户 → 收发信"操作**；协议与界面流程是在本地 x86 目标上完整验证的。
 - 同一份 `PocketMail.csproj` 的兼容方式：
   - **VS2015（VisualStudioVersion = 14.0）**：目标 SDK 取 `10.0.14393.0`，忽略 `PackageReference`，由 `project.json` 还原包；
@@ -203,14 +248,17 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
   - `ui-automation-helpers.ps1`：加载、函数/原生类型齐全、无对话框时不抛异常；
   - Skill 完整性：`SKILL.md` frontmatter 与引用路径存在、全部 `.ps1` 带 BOM、模板替换 token 后 XML/JSON 合法、csproj 模板 `Debug|ARM` 使用 .NET Native、`Debug|x86` 不使用、模板不含本次会话的真实 PIN/IP/cookie 文件名。
   - 运行方式（Windows PowerShell 5.1）：`powershell -NoProfile -ExecutionPolicy Bypass -File .opencode\skills\w10m-uwp-dev\tests\Invoke-SkillTests.ps1`（加 `-Filter portal` 等可只跑子集）；本机结果：**15 passed, 0 failed, 0 skipped**。
-  - GitHub Actions：`.github/workflows/skill-tests.yml` 在 `windows-latest` 上每次 push / PR 运行同一套 skill 单元测试，并运行 `tests/ProtocolTests` 协议测试（417 项断言）。
+  - GitHub Actions：`.github/workflows/skill-tests.yml` 在 `windows-latest` 上每次 push / PR 运行同一套 skill 单元测试，并运行 `tests/ProtocolTests` 协议测试（当前 537 项断言）。
 - **使用方式**：新开 w10m / VS2015 UWP 任务时直接说需求即可触发该 skill（或让 AI “读取 w10m-uwp-dev skill”）；第一步运行 `scripts/probe-environment.ps1`，之后严格按 `references/workflow.md` 的阶段门推进。
 - **本仓库内的脚本验证记录**（Windows PowerShell 5.1 实跑）：`probe-environment.ps1` 语法解析通过、运行 0 FAIL；`build-vs2015.ps1` 用 VS2015 构建 `Debug|x86`（`-Rebuild`，仅剩预期的 APPX0101 签名错误）与 `Debug|ARM`（.NET Native，仅 APPX0101），并用现代 MSBuild 18 构建 `Debug|x86`（0 警告 0 错误）；`ensure-utf8-bom.ps1 -Check` 通过；`ui-automation-helpers.ps1` 可正常加载；`device-portal.ps1` 在手机当前不可达时返回明确错误与退出码 1。另外记录了 CLI 增量构建遗留 `MakeAppx` 映射错误时用 `-Rebuild` 复现稳定结果的注意事项。
 
 ## 已知限制
 
-- 单账户；没有多账户切换。
-- 未实现 OAuth 2.0（见上文）；未实现 Gmail 的 XOAUTH2。
+- Outlook OAuth 2.0 需要自行在 Azure 注册应用并把客户端 ID 填入 `OutlookOAuthSettings.cs`（默认空占位）；**OAuth 交互登录未在真机/真实 Microsoft 服务上验证**，但客户端 ID 未配置时仍可用密码/应用密码方式登录 Outlook / Office 365。未实现 Gmail 的 OAuth/XOAUTH2（仍仅支持应用密码）。
+- 账户页的 OAuth 复选框仅对 Outlook / Office 365 预设显示；手动配置服务器时按密码/授权码方式登录。
+- 多账户为**顺序登录**：账户较多或某个账户网络超时时，首屏聚合列表要等所有账户登录尝试结束（每个网络连接超时 30 秒、读取超时 60 秒）后才显示；失败账户的错误列在列表上方，可重试或进入账户设置修正。聚合收件箱目前只合并各账户的「收件箱」和可选的「垃圾邮件」，不合并已发送/归档/自定义文件夹。
+- 聚合收件箱每加载一页（25 封）需要从每个账户各拉取 `offset+25` 封摘要并合并；账户多时刷新流量与耗时随之增加，尚无缓存/后台同步。
+- 启动时的「首屏卡死」加固（PasswordVault 移出 UI 线程、首帧后延迟加载、`LogoutAsync` 取代同步等待）尚未在真机上复现验证根因是否完全消除。
 - 没有后台任务/推送/IDLE：新邮件需要进入应用后手动刷新（或重新打开文件夹）获取。
 - 不支持解密 S/MIME、PGP 加密邮件（`multipart/encrypted` 会提示暂不支持）；`multipart/signed` 仅读取被签名的第一部分，不做签名验证。
 - 不支持在服务器端更新已有草稿（每次保存都会追加一条新草稿）。

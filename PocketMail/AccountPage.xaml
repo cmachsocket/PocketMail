@@ -25,7 +25,24 @@
             <StackPanel Padding="20,10,20,30" MaxWidth="560" HorizontalAlignment="Stretch">
                 <TextBlock FontSize="13" TextWrapping="Wrap" Margin="0,4,0,6"
                            Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
-                           Text="填写邮箱账户信息。首次使用建议先登录邮箱网页版，开启 IMAP/SMTP 服务并获取授权码。" />
+                           Text="填写邮箱账户信息。首次使用建议先登录邮箱网页版，开启 IMAP/SMTP 服务并获取授权码。支持添加多个邮箱账户。" />
+
+                <!-- Saved accounts (multi-account manager) -->
+                <StackPanel x:Name="SavedAccountsPanel" Visibility="Collapsed" Margin="0,4,0,10">
+                    <TextBlock Text="已保存的账户" Style="{StaticResource FieldLabelStyle}" />
+                    <ListView x:Name="AccountsList" SelectionMode="Single" MaxHeight="170"
+                              SelectionChanged="OnAccountSelected" AutomationProperties.Name="已保存的账户">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Label}" FontSize="15" Margin="0,6,0,6"
+                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <Button x:Name="AddAccountButton" Content="＋ 添加新账户" Click="OnAddAccountClick"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,6,0,0" Padding="0,8"
+                            Background="Transparent" />
+                </StackPanel>
 
                 <TextBlock Text="邮箱地址" Style="{StaticResource FieldLabelStyle}" />
                 <TextBox x:Name="EmailBox" PlaceholderText="name@example.com" InputScope="EmailSmtpAddress"
@@ -34,15 +51,24 @@
                 <TextBlock Text="发件人名称" Style="{StaticResource FieldLabelStyle}" />
                 <TextBox x:Name="DisplayNameBox" PlaceholderText="例如：张三（可选）" />
 
+                <TextBlock Text="邮箱服务商" Style="{StaticResource FieldLabelStyle}" />
+                <ComboBox x:Name="PresetBox" HorizontalAlignment="Stretch" SelectionChanged="OnPresetChanged"
+                          DisplayMemberPath="Title" />
+
+                <!-- Outlook / Microsoft 365 OAuth -->
+                <CheckBox x:Name="OAuthCheckBox" Content="使用 Microsoft 账户授权登录（OAuth）" Margin="0,12,0,0"
+                          Visibility="Collapsed" Checked="OnOAuthChanged" Unchecked="OnOAuthChanged"
+                          AutomationProperties.Name="使用 Microsoft 账户授权登录" />
+                <TextBlock x:Name="OAuthHintText" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Visibility="Collapsed"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="OAuth 会打开 Microsoft 登录页面完成授权，不需要填写密码或应用密码。" />
+
                 <TextBlock Text="密码 / 授权码" Style="{StaticResource FieldLabelStyle}" />
                 <PasswordBox x:Name="PasswordInput" PlaceholderText="邮箱密码或客户端授权码" />
                 <TextBlock x:Name="PasswordHintText" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
                            Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
                            Text="QQ、163、126 等邮箱请填写网页版设置中生成的「授权码」，而不是邮箱登录密码。" />
-
-                <TextBlock Text="邮箱服务商" Style="{StaticResource FieldLabelStyle}" />
-                <ComboBox x:Name="PresetBox" HorizontalAlignment="Stretch" SelectionChanged="OnPresetChanged"
-                          DisplayMemberPath="Title" />
 
                 <CheckBox x:Name="ManualCheckBox" Content="手动配置服务器" Margin="0,14,0,0"
                           Checked="OnManualChanged" Unchecked="OnManualChanged" />
@@ -113,7 +139,7 @@
 
                 <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,14,0,0"
                            Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
-                           Text="说明：本应用通过 IMAP/SMTP 使用邮箱地址和密码（或授权码）登录，不支持 OAuth 网页授权。如果服务商已停用密码登录（例如部分 Gmail、Outlook 账户），请改用仍支持授权码登录的邮箱。" />
+                           Text="说明：普通邮箱通过 IMAP/SMTP 使用邮箱地址和密码（或授权码）登录；Outlook / Hotmail / Microsoft 365 可选择「使用 Microsoft 账户授权登录（OAuth）」，由微软官方页面完成授权（需先配置应用 ClientId，详见 README）。关闭 OAuth 时仍按原密码/应用密码方式登录。" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

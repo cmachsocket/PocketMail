@@ -129,3 +129,25 @@ public static class DpiHelper {
   等 3–6 秒重试。
 - VS 的“输出”窗口（生成/调试）是判断是否部署成功、是否在等待调试器、有没有异常的第一手证据；切换 `显示输出来源:` 需要
   Expand → Select → SetFocus → `SendKeys "{ENTER}"`。
+
+## 9. 不经过 VS2015 调试的本地 x86 运行配方（实测）
+
+当只想验证一个已编译好的 x86 Debug 布局（例如 `PocketMail\bin\x86\Debug\`）时，可以不走 VS2015 IDE：
+
+```powershell
+# 1) 停掉旧进程并移除旧注册（旧注册可能指向过期的 AppX 布局）
+Get-Process PocketMail -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-AppxPackage -Name 'PocketMail.Mail' | Remove-AppxPackage
+# 2) 注册最新布局（AppxManifest.xml 所在目录即 InstallLocation）
+Add-AppxPackage -Register 'C:\path\to\bin\x86\Debug\AppxManifest.xml'
+# 3) 给包添加回环豁免，才能连 127.0.0.1 的假服务器（cmd 调用 + 小写包族名）
+cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=pocketmail.mail_2n7kbm4x0d6ng"
+# 4) 启动
+Start-Process 'explorer.exe' 'shell:AppsFolder\PocketMail.Mail_2n7kbm4x0d6ng!App'
+```
+
+- 测试结束后清理：停止应用 → `Remove-AppxPackage` → `cmd /c "CheckNetIsolation.exe LoopbackExempt -d -n=pocketmail.mail_2n7kbm4x0d6ng"`（本地包被移除后应用本地数据也会清空）。只删回环豁免而不删包会留下旧账户数据，影响下次“首次启动”测试。
+- 假服务器要先用 `dotnet build tests\ProtocolTests\ProtocolTests.csproj -c Release` 重新构建，再运行 `tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve ...`；`dotnet run --no-build` 可能仍跑旧二进制（新增命令行参数会“无效”）。
+- 多账户联调：启动两个 `--serve` 实例（不同 IMAP/SMTP 端口与不同用户名/密码，参数顺序 `--serve [imapPort] [smtpPort] [user] [password]`）。
+- UIA 注意：折叠的 SplitView 面板中的控件仍在 UIA 树里但 `IsOffscreen=true`，点击前先确认面板已展开（或检查目标 `IsOffscreen`）；`Get-Texts` 不包含 Edit/ComboBox 的值，读取输入框请用 `ValuePattern`/`Get-TextById`；每次点击前重新获取 `BoundingRectangle`。
+- 状态回归教训：页面/ViewModel 在登录后重置并切换选中项时，只刷新列表集合不够，必须同时更新“当前模式/标题/选中账户/选中文件夹”等字段（例如统一走一个 `SetSelectionState`），否则会出现“聚合列表已显示但标题仍是收件箱、垃圾邮件开关不触发聚合刷新”这类 UI 状态不同步问题。

@@ -14,6 +14,8 @@ namespace PocketMail.Protocol
         public MailSecurity Security { get; set; }
         public string UserName { get; set; }
         public string Password { get; set; }
+        /// <summary>OAuth2 bearer token (XOAUTH2). When non-empty it is used instead of AUTH LOGIN/PLAIN.</summary>
+        public string AccessToken { get; set; }
         public string ClientName { get; set; }
 
         public SmtpConnectionOptions()
@@ -198,6 +200,13 @@ namespace PocketMail.Protocol
 
         private async Task AuthenticateAsync(SmtpConnectionOptions options, CancellationToken ct)
         {
+            if (!string.IsNullOrEmpty(options.AccessToken))
+            {
+                if (!_authMechanisms.Contains("XOAUTH2"))
+                    throw new MailAuthenticationException("SMTP 服务器不支持 XOAUTH2 授权登录，请检查服务器地址和端口。");
+                await AuthXoauth2Async(options, ct).ConfigureAwait(false);
+                return;
+            }
             if (string.IsNullOrEmpty(options.UserName)) return;
             if (_authMechanisms.Count == 0)
                 throw new MailAuthenticationException("SMTP 服务器没有提供 AUTH 认证，无法登录。请检查服务器地址和端口。");
@@ -205,6 +214,20 @@ namespace PocketMail.Protocol
             if (_authMechanisms.Contains("LOGIN")) await AuthLoginAsync(options, ct).ConfigureAwait(false);
             else if (_authMechanisms.Contains("PLAIN")) await AuthPlainAsync(options, ct).ConfigureAwait(false);
             else await AuthLoginAsync(options, ct).ConfigureAwait(false);
+        }
+
+        private async Task AuthXoauth2Async(SmtpConnectionOptions options, CancellationToken ct)
+        {
+            string initial = OAuth2.BuildXoauth2InitialResponse(options.UserName ?? string.Empty, options.AccessToken);
+            SmtpResponse r = await CommandAsync("AUTH XOAUTH2 " + initial, ct).ConfigureAwait(false);
+            if (r.Code == 235 || r.Code == 503) return;
+            if (r.Code == 334)
+            {
+                // Error challenge from the server: reply with an empty line and read the final failure.
+                r = await CommandAsync(string.Empty, ct).ConfigureAwait(false);
+                if (r.Code == 235 || r.Code == 503) return;
+            }
+            throw new MailAuthenticationException("SMTP 登录失败：" + r.Summary);
         }
 
         private async Task AuthLoginAsync(SmtpConnectionOptions options, CancellationToken ct)

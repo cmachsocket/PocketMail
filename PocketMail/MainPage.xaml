@@ -54,10 +54,24 @@
                                    Margin="8,0,0,1" VerticalAlignment="Bottom" />
                     </Grid>
 
-                    <TextBlock Grid.Row="1" Text="{x:Bind Subject}" FontSize="14" Margin="0,3,0,0"
-                               FontWeight="{x:Bind SubjectWeight, Mode=OneWay}"
-                               Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
-                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    <Grid Grid.Row="1" Margin="0,3,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" CornerRadius="2" Padding="5,1" Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                Background="{ThemeResource SystemControlBackgroundBaseLowBrush}"
+                                Visibility="{x:Bind AccountBadgeVisibility}">
+                            <TextBlock Text="{x:Bind AccountBadgeText}" FontSize="10" MaxWidth="96"
+                                       Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Subject}" FontSize="14"
+                                   FontWeight="{x:Bind SubjectWeight, Mode=OneWay}"
+                                   Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                                   TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                    </Grid>
                 </Grid>
             </Grid>
         </DataTemplate>
@@ -70,9 +84,11 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <FontIcon Glyph="{x:Bind Glyph}" FontSize="17" Width="28" HorizontalAlignment="Left"
-                          VerticalAlignment="Center" Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
+                          VerticalAlignment="Center" Opacity="{x:Bind Opacity}"
+                          Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
                 <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="16" Margin="10,0,0,0"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                           FontWeight="{x:Bind NameWeight}" Opacity="{x:Bind Opacity}"
                            Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
             </Grid>
         </DataTemplate>
@@ -107,13 +123,18 @@
 
                     <Border Grid.Row="2" BorderBrush="{ThemeResource SystemControlForegroundBaseLowBrush}"
                             BorderThickness="0,1,0,0" Padding="8,6">
-                        <Button x:Name="AccountButton" Click="OnAccountClick" Background="Transparent"
-                                BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10">
-                            <StackPanel Orientation="Horizontal">
-                                <FontIcon Glyph="&#xE713;" FontSize="16" />
-                                <TextBlock Text="账户设置" FontSize="15" Margin="12,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
+                        <StackPanel>
+                            <CheckBox x:Name="IncludeJunkCheckBox" Content="聚合时包含垃圾邮件" FontSize="14" Margin="8,4,0,2"
+                                      MinWidth="0" Click="OnIncludeJunkClick"
+                                      AutomationProperties.Name="聚合时包含垃圾邮件" />
+                            <Button x:Name="AccountButton" Click="OnAccountClick" Background="Transparent"
+                                    BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10">
+                                <StackPanel Orientation="Horizontal">
+                                    <FontIcon Glyph="&#xE713;" FontSize="16" />
+                                    <TextBlock Text="账户设置" FontSize="15" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Border>
                 </Grid>
             </SplitView.Pane>

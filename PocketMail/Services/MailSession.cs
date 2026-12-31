@@ -24,6 +24,10 @@ namespace PocketMail.Services
         private readonly Func<IMailTransport> _transportFactory;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private ImapClient _imap;
+        private OAuthClient _oauth;
+
+        /// <summary>Raised after an OAuth access token was refreshed, so the caller can persist the new tokens.</summary>
+        public event Action<MailAccount> AccountUpdated;
 
         public MailAccount Account { get; private set; }
         public IList<MailFolder> Folders { get; private set; }
@@ -44,9 +48,15 @@ namespace PocketMail.Services
         }
 
         public MailSession(Func<IMailTransport> transportFactory)
+            : this(transportFactory, null)
+        {
+        }
+
+        public MailSession(Func<IMailTransport> transportFactory, OAuthClient oauth)
         {
             if (transportFactory == null) throw new ArgumentNullException("transportFactory");
             _transportFactory = transportFactory;
+            _oauth = oauth;
             Folders = new List<MailFolder>();
         }
 
@@ -63,11 +73,13 @@ namespace PocketMail.Services
         {
             if (account == null) throw new ArgumentNullException("account");
 
+            // Refresh an expired OAuth access token before connecting (raises AccountUpdated).
+            MailAccount prepared = await PrepareAccountAsync(account, ct).ConfigureAwait(false);
             ImapClient client = new ImapClient(_transportFactory);
             IList<MailFolder> folders;
             try
             {
-                await client.ConnectAsync(account.ToImapOptions(), ct).ConfigureAwait(false);
+                await client.ConnectAsync(prepared.ToImapOptions(), ct).ConfigureAwait(false);
                 IList<ImapMailboxInfo> boxes = await client.ListMailboxesAsync(ct).ConfigureAwait(false);
                 folders = BuildFolders(boxes);
             }
@@ -82,7 +94,7 @@ namespace PocketMail.Services
             {
                 ImapClient old = _imap;
                 _imap = client;
-                Account = account.Clone();
+                Account = prepared.Clone();
                 SetFolders(folders);
                 if (old != null)
                 {
@@ -95,10 +107,10 @@ namespace PocketMail.Services
             }
         }
 
-        /// <summary>Closes the session and forgets the current account.</summary>
-        public void Logout()
+        /// <summary>Closes the session and forgets the current account. Never blocks the calling thread.</summary>
+        public async Task LogoutAsync(CancellationToken ct)
         {
-            _gate.Wait();
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 ResetClient();
@@ -202,8 +214,9 @@ namespace PocketMail.Services
         public async Task<SendOutcome> SendAsync(ComposeRequest request, CancellationToken ct)
         {
             if (request == null) throw new ArgumentNullException("request");
-            MailAccount account = Account;
-            if (account == null) throw new MailConnectionException("尚未登录邮箱账户。");
+            if (Account == null) throw new MailConnectionException("尚未登录邮箱账户。");
+            MailAccount account = await PrepareAccountAsync(Account, ct).ConfigureAwait(false);
+            Account = account;
 
             byte[] raw = MimeBuilder.Build(request, account.Email, account.DisplayName);
             var recipients = new List<string>();
@@ -261,11 +274,47 @@ namespace PocketMail.Services
         public void Dispose()
         {
             ResetClient();
+            OAuthClient oauth = _oauth;
+            _oauth = null;
+            if (oauth != null)
+            {
+                try { oauth.Dispose(); } catch { }
+            }
         }
 
         // ---------------------------------------------------------------------
         // Internals
         // ---------------------------------------------------------------------
+
+        private OAuthClient GetOAuthClient()
+        {
+            if (_oauth == null) _oauth = new OAuthClient();
+            return _oauth;
+        }
+
+        /// <summary>
+        /// Returns a copy of the account with a usable access token. For OAuth accounts whose access
+        /// token is missing or about to expire, the refresh token is exchanged for a new token and
+        /// AccountUpdated is raised so the caller can persist it.
+        /// </summary>
+        private async Task<MailAccount> PrepareAccountAsync(MailAccount account, CancellationToken ct)
+        {
+            if (account == null) throw new MailConnectionException("尚未登录邮箱账户。");
+            MailAccount copy = account.Clone();
+            if (!copy.UsesOAuth) return copy;
+            if (copy.HasUsableAccessToken) return copy;
+            if (string.IsNullOrEmpty(copy.RefreshToken))
+                throw new MailAuthenticationException("Outlook 登录令牌已过期，请重新授权。");
+
+            OAuthTokenResult token = await GetOAuthClient().RefreshAsync(copy.ToOAuthConfig(), copy.RefreshToken, ct).ConfigureAwait(false);
+            copy.AccessToken = token.AccessToken ?? string.Empty;
+            if (!string.IsNullOrEmpty(token.RefreshToken)) copy.RefreshToken = token.RefreshToken;
+            copy.TokenExpiresAtUtc = token.ExpiresAtUtc;
+
+            Action<MailAccount> handler = AccountUpdated;
+            if (handler != null) handler(copy.Clone());
+            return copy;
+        }
 
         private async Task<T> ExecuteImapAsync<T>(Func<ImapClient, Task<T>> operation, bool retryOnConnectionFailure, CancellationToken ct)
         {
@@ -297,8 +346,9 @@ namespace PocketMail.Services
         private async Task<ImapClient> EnsureConnectedAsync(CancellationToken ct)
         {
             if (_imap != null && _imap.IsConnected) return _imap;
-            MailAccount account = Account;
-            if (account == null) throw new MailConnectionException("尚未登录邮箱账户。");
+            if (Account == null) throw new MailConnectionException("尚未登录邮箱账户。");
+            MailAccount account = await PrepareAccountAsync(Account, ct).ConfigureAwait(false);
+            Account = account;
 
             ImapClient client = new ImapClient(_transportFactory);
             try

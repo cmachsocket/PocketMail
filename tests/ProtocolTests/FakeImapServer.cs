@@ -46,6 +46,9 @@ namespace PocketMail.Tests
             public bool RequireId;
             public string User = "user@example.com";
             public string Password = "password123";
+            /// <summary>When non-empty the server advertises AUTH=XOAUTH2 and accepts this bearer token.</summary>
+            public string AccessToken;
+            public bool AdvertiseSaslIr = true;
         }
 
         public sealed class AppendedMessage
@@ -77,6 +80,7 @@ namespace PocketMail.Tests
         public int Connections;
         public int CommandCount;
         public int LoginCount;
+        public int Xoauth2Count;
         public volatile bool DropNextCommand;
         public readonly List<AppendedMessage> Appended = new List<AppendedMessage>();
 
@@ -234,6 +238,42 @@ namespace PocketMail.Tests
                 await WriteAsync(conn, "* ID (\"name\" \"FakeImapServer\" \"version\" \"1.0\")\r\n" + tag + " OK ID completed\r\n").ConfigureAwait(false);
                 return;
             }
+            if (upper.StartsWith("AUTHENTICATE XOAUTH2", StringComparison.Ordinal))
+            {
+                if (string.IsNullOrEmpty(_options.AccessToken))
+                {
+                    await ReplyAsync(conn, tag + " NO [AUTHENTICATIONFAILED] XOAUTH2 not enabled\r\n").ConfigureAwait(false);
+                    return;
+                }
+                string initial = rest.Length > "AUTHENTICATE XOAUTH2".Length
+                    ? rest.Substring("AUTHENTICATE XOAUTH2".Length).Trim()
+                    : string.Empty;
+                if (initial.Length == 0)
+                {
+                    // Two-step form (client did not use SASL-IR): ask for the initial response.
+                    await WriteAsync(conn, "+ \r\n").ConfigureAwait(false);
+                    initial = (await NetUtil.ReadLineStringAsync(conn.Stream).ConfigureAwait(false) ?? string.Empty).Trim();
+                }
+                string decoded;
+                try { decoded = Encoding.UTF8.GetString(Convert.FromBase64String(initial)); }
+                catch { decoded = string.Empty; }
+                string expected = "user=" + _options.User + "\u0001auth=Bearer " + _options.AccessToken + "\u0001\u0001";
+                if (decoded == expected)
+                {
+                    conn.Authenticated = true;
+                    Interlocked.Increment(ref LoginCount);
+                    Interlocked.Increment(ref Xoauth2Count);
+                    await ReplyAsync(conn, tag + " OK [CAPABILITY " + BuildCapabilities(conn) + "] AUTHENTICATE completed\r\n").ConfigureAwait(false);
+                }
+                else
+                {
+                    // SASL error challenge (base64 JSON) followed by an empty client response, then the tagged NO.
+                    await WriteAsync(conn, "+ eyJzdGF0dXMiOiI0MDEiLCJzY2hlbWVzIjoieG9hdXRoMiJ9\r\n").ConfigureAwait(false);
+                    await NetUtil.ReadLineStringAsync(conn.Stream).ConfigureAwait(false);
+                    await ReplyAsync(conn, tag + " NO [AUTHENTICATIONFAILED] Invalid credentials\r\n").ConfigureAwait(false);
+                }
+                return;
+            }
             if (upper.StartsWith("LOGIN ", StringComparison.Ordinal))
             {
                 List<string> args = SplitArgs(rest.Substring(6));
@@ -326,7 +366,9 @@ namespace PocketMail.Tests
 
         private string BuildCapabilities(Connection conn)
         {
-            var caps = new List<string> { "IMAP4rev1", "AUTH=PLAIN", "SASL-IR", "CHILDREN" };
+            var caps = new List<string> { "IMAP4rev1", "AUTH=PLAIN", "CHILDREN" };
+            if (_options.AdvertiseSaslIr) caps.Add("SASL-IR");
+            if (!string.IsNullOrEmpty(_options.AccessToken)) caps.Add("AUTH=XOAUTH2");
             if (_options.AdvertiseUidPlus) caps.Add("UIDPLUS");
             if (_options.AdvertiseMove) caps.Add("MOVE");
             if (_options.AdvertiseId) caps.Add("ID");

@@ -159,3 +159,12 @@ SystemNavigationManager.Current.BackRequested += OnBackRequested; // 记得在�
   - `DefaultLanguage="zh-CN"`；`Strings\zh-CN\Resources.resw` **与** `Strings\en-US\Resources.resw` 都要有并作为 `PRIResource`。
 - `Properties\Default.rd.xml` 最小内容见 `templates/Default.rd.xml`；必须作为 `Content` 包含。缺它时 .NET Native 构建会警告“缺少运行时指令(rd.xml)文件”，且运行时反射/序列化可能被裁剪（本项目只用它消除警告并保证 .NET Native 编译通过）。
 - 图标资源：Square44x44Logo、Square150x150Logo、Wide310x150Logo、Square71x71Logo、SplashScreen 620×300、StoreLogo 50×50 PNG；文件名与 manifest 引用一致。
+
+## 4. 多账户 / OAuth 阶段补充的 14393 / UWP 5.1.0 事实
+
+- **`System.Security.Cryptography` 不可直接依赖**：VS2015 的 UWP 5.1.0 工程编译 `OAuthClient.cs` 时会因该命名空间不可用而失败（`RandomNumberGenerator`、`SHA256` 等缺失）。解决：PKCE 的 SHA-256 用自包含 FIPS 180-4 实现（测试向量见 RFC 7636 Appendix B），随机数用 `Guid.NewGuid().ToByteArray()` 取字节；若要真随机可加专门的 NuGet 包。
+- **`WebAuthenticationResult`（`Windows.Security.Authentication.Web`）在 14393 没有 `ErrorDetail` 属性**；可用成员为 `ResponseStatus`（Success / UserCancel / ErrorHttp 等）、`ResponseData`、`ResponseError`。
+- **`HttpClient` / `StringContent` / `FormUrlEncodedContent` 可用**；`HttpMessageHandler` 抽象便于测试。构造表单时注意 `Uri.EscapeDataString` 会把空格编码为 `%20`（不是 `+`），测试断言按 `%20` 写。UWP 客户端不需要也不应包含 `client_secret`（公共客户端 + PKCE）。
+- **XOAUTH2 细节**：IMAP 初始响应为 `base64("user=" + user + "\u0001auth=Bearer " + token + "\u0001\u0001")`；服务器通告 `SASL-IR` 时可随 `AUTHENTICATE XOAUTH2 <initial>` 一次发送，否则先发 `AUTHENTICATE XOAUTH2` 等 `+` 续行再发；若收到 `+` 错误挑战（base64）要回空行再读标签化的 `NO`。SMTP 用 `AUTH XOAUTH2 <initial>`；`334` 挑战后回空行读取最终响应；未通告 `XOAUTH2` 时应报明确错误而不是退回密码登录。
+- **`WebAuthenticationBroker.AuthenticateAsync(WebAuthenticationOptions.None, authorizeUri, redirectUri)`** 可在 W10M 使用（需要清单里的 `internetClient`）；`redirectUri` 要与 Azure 应用注册的公共客户端重定向 URI 完全一致（例如 `https://login.microsoftonline.com/common/oauth2/nativeclient`）。
+- **旧式 csproj**：新增源文件必须显式加入 `<Compile Include>`；`ProtocolTests` 测试工程同样需要显式链接新增的纯 C# 文件。`Protocol\*.cs` 通配符只覆盖协议目录。

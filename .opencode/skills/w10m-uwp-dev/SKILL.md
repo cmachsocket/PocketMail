@@ -96,6 +96,13 @@ The full gate descriptions, commands, decision points and report template are in
 | App process seen briefly then gone after taskmanager launch | First launch right after deployment can be transient | Retry launch; poll processes; compare with a system app; check `CrashDumps` |
 | UI clicks miss / hit another window | PowerShell is DPI-unaware at 150% scaling | Call `SetProcessDPIAware()` before UIA/screenshot/SetCursorPos (use `scripts/ui-automation-helpers.ps1`) |
 | W10M emulator cannot be installed/run | Windows 11 Home has no Hyper-V Platform (`vmms`) | Use local x86 target + real Lumia 950; do not waste time on the emulator |
+| VS2015 UWP build: `System.Security.Cryptography` / `RandomNumberGenerator` not found | UWP 5.1.0 surface is smaller than desktop .NET | Use a self-contained SHA-256 (verify against RFC 7636) and `Guid.NewGuid().ToByteArray()` for random bytes, or add an explicit package |
+| VS2015 build: `WebAuthenticationResult` has no `ErrorDetail` | 14393 member set is smaller | Use `ResponseStatus` / `ResponseData` / `ResponseError` only |
+| New `.cs` file "not found" in VS2015 or desktop tests | Old-style csproj and the test csproj list Compile items explicitly | Add the file to `PocketMail.csproj` `<Compile>` and to `tests\ProtocolTests\ProtocolTests.csproj` links |
+| Local x86 registered app cannot connect to 127.0.0.1 fake server | Normal UWP launch has no loopback exemption (only VS debug does) | `cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=<lowercase-pfn>"`; remove with `-d` after tests |
+| Local app still runs old code after rebuild | Old `AppX` registration or `dotnet run --no-build` stale binary | Remove old package, `Add-AppxPackage -Register <bin\x86\Debug\AppxManifest.xml>`; rebuild test project before running its exe |
+| Phone intermittently freezes at the first screen, no crash dump | Synchronous `PasswordVault`/storage or `SemaphoreSlim.Wait()` on the UI thread before first frame | Keep first-screen work to LocalSettings checks; render first, then `await Task.Delay(40)`; move storage to `Task.Run` with COM fallback; use `*Async` + `WaitAsync` only; add generation guards and visible error/retry |
+| List refreshed but title/toggle still behave as the old mode | State reset only replaced collections, not mode fields | Centralize selection state in one setter that updates fields and raises property change notifications |
 
 More details and extra pitfalls: `references/pitfalls.md`.
 

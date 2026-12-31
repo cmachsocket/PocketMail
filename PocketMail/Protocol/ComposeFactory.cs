@@ -17,6 +17,8 @@ namespace PocketMail.Protocol
     {
         public ComposeMode Mode { get; set; }
         public MimeMessage Original { get; set; }
+        /// <summary>Email address of the account used as sender; empty means the first/default account.</summary>
+        public string AccountEmail { get; set; }
     }
 
     /// <summary>Creates prefilled compose data for replies, reply-all and forwards.</summary>

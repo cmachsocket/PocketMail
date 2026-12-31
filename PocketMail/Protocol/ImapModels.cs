@@ -21,6 +21,8 @@ namespace PocketMail.Protocol
         public MailSecurity Security { get; set; }
         public string UserName { get; set; }
         public string Password { get; set; }
+        /// <summary>OAuth2 bearer token (XOAUTH2). When non-empty it is used instead of LOGIN.</summary>
+        public string AccessToken { get; set; }
     }
 
     public sealed class ImapCapabilities

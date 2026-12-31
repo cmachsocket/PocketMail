@@ -90,12 +90,23 @@ namespace PocketMail.Protocol
 
                     if (!preAuth)
                     {
-                        if (options.Security == MailSecurity.None && _capabilities.Has("LOGINDISABLED"))
-                            throw new MailAuthenticationException("服务器禁止在未加密的连接上登录，请启用 SSL/TLS 或 STARTTLS。");
-                        string command = "LOGIN " + QuoteImapString(options.UserName ?? string.Empty) + " " + QuoteImapString(options.Password ?? string.Empty);
-                        CommandResult login = await SendCommandAsync(command, ct).ConfigureAwait(false);
-                        if (!IsOk(login)) throw new MailAuthenticationException("登录被服务器拒绝：" + login.Text);
-                        await FetchCapabilitiesInternalAsync(ct).ConfigureAwait(false);
+                        if (!string.IsNullOrEmpty(options.AccessToken))
+                        {
+                            // OAuth2 (XOAUTH2): used by Outlook.com / Microsoft 365 and Gmail.
+                            CommandResult auth = await AuthenticateXoauth2Async(options.UserName ?? string.Empty, options.AccessToken, ct).ConfigureAwait(false);
+                            if (!IsOk(auth))
+                                throw new MailAuthenticationException("Outlook 授权登录被服务器拒绝：" + auth.Text);
+                            await FetchCapabilitiesInternalAsync(ct).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            if (options.Security == MailSecurity.None && _capabilities.Has("LOGINDISABLED"))
+                                throw new MailAuthenticationException("服务器禁止在未加密的连接上登录，请启用 SSL/TLS 或 STARTTLS。");
+                            string command = "LOGIN " + QuoteImapString(options.UserName ?? string.Empty) + " " + QuoteImapString(options.Password ?? string.Empty);
+                            CommandResult login = await SendCommandAsync(command, ct).ConfigureAwait(false);
+                            if (!IsOk(login)) throw new MailAuthenticationException("登录被服务器拒绝：" + login.Text);
+                            await FetchCapabilitiesInternalAsync(ct).ConfigureAwait(false);
+                        }
                     }
 
                     // RFC 2971 ID: NetEase (163 / 126 / yeah.net) requires clients to identify themselves.
@@ -599,6 +610,54 @@ namespace PocketMail.Protocol
             if (headerBytes != null) MimeParser.FillSummaryFromHeaders(headerBytes, summary);
             if (summary.Date == DateTimeOffset.MinValue && internalDate != DateTimeOffset.MinValue) summary.Date = internalDate;
             return summary;
+        }
+
+        /// <summary>
+        /// Runs AUTHENTICATE XOAUTH2 using SASL-IR when advertised and a two-step exchange otherwise.
+        /// A "+" challenge after the initial response is the server's base64 error JSON: an empty line
+        /// is sent to terminate the exchange so the tagged NO can be read.
+        /// </summary>
+        private async Task<CommandResult> AuthenticateXoauth2Async(string userName, string accessToken, CancellationToken ct)
+        {
+            string initial = OAuth2.BuildXoauth2InitialResponse(userName, accessToken);
+            bool saslIr = _capabilities.Has("SASL-IR");
+            string tag = NextTag();
+            await _io.WriteLineAsync(tag + " AUTHENTICATE XOAUTH2" + (saslIr ? (" " + initial) : string.Empty), ct).ConfigureAwait(false);
+
+            bool sentInitial = saslIr;
+            var result = new CommandResult { Tag = tag };
+            while (true)
+            {
+                string line = await _io.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line.StartsWith("+", StringComparison.Ordinal))
+                {
+                    if (!sentInitial)
+                    {
+                        await _io.WriteLineAsync(initial, ct).ConfigureAwait(false);
+                        sentInitial = true;
+                    }
+                    else
+                    {
+                        await _io.WriteLineAsync(string.Empty, ct).ConfigureAwait(false);
+                    }
+                    continue;
+                }
+                if (line.StartsWith("* BYE", StringComparison.OrdinalIgnoreCase))
+                    throw new MailConnectionException("服务器关闭了连接：" + line);
+                if (line.StartsWith("*", StringComparison.Ordinal))
+                {
+                    // Untagged server responses (capabilities etc.) are not needed here.
+                    continue;
+                }
+                if (line.StartsWith(tag + " ", StringComparison.OrdinalIgnoreCase))
+                {
+                    string[] parts = line.Split(new[] { ' ' }, 3);
+                    result.Status = parts.Length > 1 ? parts[1] : string.Empty;
+                    result.Text = parts.Length > 2 ? parts[2] : string.Empty;
+                    return result;
+                }
+                // Unexpected continuation/tag: keep scanning until the tagged response or connection close.
+            }
         }
 
         private async Task<CommandResult> SendCommandAsync(string command, CancellationToken ct)

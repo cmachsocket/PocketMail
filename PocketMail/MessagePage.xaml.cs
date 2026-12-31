@@ -27,13 +27,51 @@ namespace PocketMail
         private MailFolder _folder;
         private MimeMessage _message;
         private bool _loading;
+        private string _accountEmail;
+        private MailSession _session;
 
         public MessagePage()
         {
             this.InitializeComponent();
         }
 
-        private MailSession Session { get { return ((App)Application.Current).Session; } }
+        private MailHub Hub { get { return ((App)Application.Current).Hub; } }
+
+        private async Task<MailSession> EnsureSessionAsync()
+        {
+            if (_session != null && _session.Account != null &&
+                (string.IsNullOrEmpty(_accountEmail) || string.Equals(_session.Account.Email, _accountEmail, StringComparison.OrdinalIgnoreCase)))
+                return _session;
+
+            string wanted = _accountEmail;
+            if (string.IsNullOrEmpty(wanted)) wanted = _item != null ? _item.AccountEmail : null;
+            MailAccount target = null;
+            try
+            {
+                List<MailAccount> accounts = await AccountStore.LoadAllAsync();
+                for (int i = 0; i < accounts.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(wanted) && string.Equals(accounts[i].Email, wanted, StringComparison.OrdinalIgnoreCase))
+                    {
+                        target = accounts[i];
+                        break;
+                    }
+                }
+                if (target == null && string.IsNullOrEmpty(wanted) && accounts.Count > 0) target = accounts[0];
+            }
+            catch { }
+            if (target == null) throw new MailConnectionException("尚未登录邮箱账户，无法读取这封邮件。");
+
+            _accountEmail = target.Email;
+            MailSession session = Hub.FindSession(target.Email);
+            if (session != null && session.Account != null && session.IsSameAccount(target))
+            {
+                _session = session;
+                return _session;
+            }
+            _session = await Hub.LoginAsync(target, CancellationToken.None);
+            return _session;
+        }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
@@ -51,6 +89,12 @@ namespace PocketMail
 
             _item = args.Item;
             _folder = args.Folder;
+            _accountEmail = !string.IsNullOrEmpty(args.AccountEmail) ? args.AccountEmail : (_item.AccountEmail ?? string.Empty);
+            if (!string.IsNullOrEmpty(_accountEmail))
+            {
+                MailSession existing = Hub.FindSession(_accountEmail);
+                if (existing != null && existing.Account != null) _session = existing;
+            }
 
             // Fill what we already know from the list (shown while the full message downloads).
             SubjectText.Text = string.IsNullOrEmpty(_item.Subject) ? "(无主题)" : _item.Subject;
@@ -87,7 +131,8 @@ namespace PocketMail
 
             try
             {
-                MimeMessage message = await Session.GetMessageAsync(_folder, _item.Uid, CancellationToken.None);
+                MailSession session = await EnsureSessionAsync();
+                MimeMessage message = await session.GetMessageAsync(_folder, _item.Uid, CancellationToken.None);
                 _message = message;
                 ApplyMessage(message);
                 ContentPanel.Visibility = Visibility.Visible;
@@ -99,7 +144,7 @@ namespace PocketMail
                 {
                     // Mark as read optimistically; a failure here must not disturb reading the mail.
                     _item.IsRead = true;
-                    try { await Session.SetSeenAsync(_folder, _item.Uid, true, CancellationToken.None); }
+                    try { await session.SetSeenAsync(_folder, _item.Uid, true, CancellationToken.None); }
                     catch { }
                 }
             }
@@ -300,7 +345,8 @@ namespace PocketMail
             StarButton.IsEnabled = false;
             try
             {
-                await Session.SetFlaggedAsync(_folder, _item.Uid, target, CancellationToken.None);
+                MailSession session = await EnsureSessionAsync();
+                await session.SetFlaggedAsync(_folder, _item.Uid, target, CancellationToken.None);
                 _item.IsFlagged = target;
                 UpdateStarGlyph();
             }
@@ -334,9 +380,12 @@ namespace PocketMail
             BusyBar.Visibility = Visibility.Visible;
             try
             {
-                await Session.DeleteMessageAsync(_folder, _item.Uid, CancellationToken.None);
+                MailSession session = await EnsureSessionAsync();
+                if (string.IsNullOrEmpty(_accountEmail)) _accountEmail = session.Account != null ? session.Account.Email : string.Empty;
+                await session.DeleteMessageAsync(_folder, _item.Uid, CancellationToken.None);
                 App.PendingDeletedUid = _item.Uid;
                 App.PendingDeletedFolder = _folder;
+                App.PendingDeletedAccount = _accountEmail;
                 GoBack();
             }
             catch (Exception ex)
@@ -366,7 +415,7 @@ namespace PocketMail
         private void NavigateToCompose(ComposeMode mode)
         {
             if (_message == null) return;
-            Frame.Navigate(typeof(ComposePage), new ComposeArgs { Mode = mode, Original = _message });
+            Frame.Navigate(typeof(ComposePage), new ComposeArgs { Mode = mode, Original = _message, AccountEmail = _accountEmail });
         }
     }
 }
