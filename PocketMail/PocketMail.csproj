@@ -66,7 +66,13 @@
     <DefineConstants>DEBUG;TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
-    <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
+    <!--
+      ARM (Windows 10 Mobile) debug builds use the .NET Native tool chain as well.
+      With the CoreCLR debug runtime (UseDotNetNativeToolchain=false) the app failed to activate on the
+      test Lumia 950 with exit code 0xc0000135 (STATUS_DLL_NOT_FOUND from the debug runtime host), while the
+      .NET Native ARM build starts and runs normally. Breakpoints and the debugger still work.
+    -->
+    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
     <RuntimeIdentifier Condition="'$(VisualStudioVersion)' != '14.0'">win10-arm</RuntimeIdentifier>
   </PropertyGroup>
 
@@ -162,6 +168,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Properties\Default.rd.xml" />
     <Content Include="Assets\Square44x44Logo.png" />
     <Content Include="Assets\Square71x71Logo.png" />
     <Content Include="Assets\Square150x150Logo.png" />
@@ -172,6 +179,7 @@
 
   <ItemGroup>
     <PRIResource Include="Strings\zh-CN\Resources.resw" />
+    <PRIResource Include="Strings\en-US\Resources.resw" />
   </ItemGroup>
 
   <ItemGroup>

@@ -42,7 +42,13 @@ namespace PocketMail
 
             if (rootFrame.Content == null)
             {
-                rootFrame.Navigate(typeof(MainPage), e.Arguments);
+                // Pick the first page up front. Building MainPage only to redirect to AccountPage in its
+                // OnNavigatedTo would create two page trees before the first frame is rendered, which makes
+                // the splash screen last noticeably longer on Windows 10 Mobile.
+                if (AccountStore.HasAccount)
+                    rootFrame.Navigate(typeof(MainPage), e.Arguments);
+                else
+                    rootFrame.Navigate(typeof(AccountPage), e.Arguments);
             }
 
             Window.Current.Activate();

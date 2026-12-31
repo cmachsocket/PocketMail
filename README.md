@@ -34,13 +34,14 @@ PocketMail/
 │  ├─ PocketMail.csproj          双模式工程文件（VS2015 用 project.json；新版 MSBuild 用 PackageReference）
 │  ├─ project.json               VS2015 / NuGet 3.x 依赖与运行时（含 ARM/AOT）
 │  ├─ Package.appxmanifest       应用清单（internetClient 能力、手机身份、磁贴与启动画面）
-│  ├─ App.xaml(.cs)              应用入口、全局样式、MailSession 单例
+│  ├─ Properties/Default.rd.xml  .NET Native 运行时指令（ARM Debug / 全部 Release 使用）
+│  ├─ App.xaml(.cs)              应用入口、全局样式、MailSession 单例；按是否已配置账户选择首屏
 │  ├─ MainPage.xaml(.cs)         邮件列表 + 文件夹侧栏
 │  ├─ MessagePage.xaml(.cs)      邮件详情
 │  ├─ ComposePage.xaml(.cs)      写邮件 / 回复 / 转发
 │  ├─ AccountPage.xaml(.cs)      账户设置
 │  ├─ Assets/                    磁贴、应用商店与启动画面 PNG
-│  ├─ Strings/zh-CN/Resources.resw  本地化资源占位
+│  ├─ Strings/zh-CN|en-US/Resources.resw  中英文资源字符串（同时保证 PRI 生成无警告）
 │  ├─ Common/                    ObservableObject、错误提示映射、格式化工具
 │  ├─ Models/                    MailAccount、MailFolder、UI 绑定模型
 │  ├─ ViewModels/                MainViewModel
@@ -58,7 +59,7 @@ PocketMail/
 │     └─ TextUtil.cs / MailExceptions.cs                 编码、RFC 2047/2231、HTML、日期、异常
 └─ tests/ProtocolTests/          桌面端验证用控制台测试（net10.0，不参与 VS2015 解决方案）
    ├─ Program.cs                  417 项断言
-   ├─ FakeImapServer.cs / FakeSmtpServer.cs  本地回环的假 IMAP / SMTP 服务器
+   ├─ FakeImapServer.cs / FakeSmtpServer.cs  本地回环的假 IMAP / SMTP 服务器（测试与 `--serve` 界面联调共用）
    ├─ TcpTransport.cs (TestSupport.cs)       TcpClient + SslStream 传输实现
    └─ ProtocolTests.csproj         以链接方式编译 PocketMail/Protocol 等源码
 ```
@@ -67,11 +68,24 @@ PocketMail/
 
 1. 安装 **Visual Studio 2015 Update 3**，勾选「通用 Windows 平台开发工具」以及 **Windows 10 SDK 10.0.14393**（项目目标版本）。建议同时安装 NuGet 3.5 或更高版本（VS2015 Update 3 自带）。
 2. 双击 `PocketMail.sln`。首次打开时 VS2015 会根据 `project.json` 还原 NuGet 包并生成 `project.lock.json`（需要联网；如果还原失败，检查「工具 → NuGet 包管理器 → 程序包管理器设置」中的包源）。
-3. 选择配置（`Debug` + `x86` 用于模拟器/本机，`ARM` 用于 Windows Phone 真机），将目标设为「设备」或手机模拟器，按 F5 部署运行。
-4. 真机部署需在手机「设置 → 更新和安全 → 开发人员模式」中开启开发人员模式，并确保手机与电脑已连接/配对（Device Portal）。
+3. 选择配置后按 F5 或「生成 → 部署解决方案」：
+   - `Debug` + `x86` / `x64`：目标选「本地计算机」，可直接在电脑上以窗口方式运行和调试（最快的界面调试方式）；
+   - `Debug` + `ARM` / `Release` + `ARM`：目标选「设备」（已连接的 Windows 10 Mobile 手机）。
+4. 真机部署需在手机「设置 → 更新和安全 → 开发人员模式」中开启开发人员模式，并确保手机与电脑已通过 USB 连接。
 5. 发布到商店前，请按自己的证书修改 `Package.appxmanifest` 中的 `Identity`（`Publisher`、`Name`、`PhoneProductId`）并配置签名。
 
-> 若只需在本机快速查看 UI：在 VS2015 中把平台设为 `x86`，目标选「本地计算机」即可（UWP 应用也可以作为桌面窗口运行）。
+**首次启动与首屏：**
+
+- 未保存账户时，`App.OnLaunched` 直接导航到「账户设置」页（不再先创建 `MainPage` 再重定向），保存并验证成功后才创建收件箱页；已保存账户时直接进入收件箱并异步加载邮件。这样首帧只需要构建一个页面，明显缩短启动/首屏时间。
+- `MainPage` 中仍保留了"账户不存在则跳转账户页"的兜底逻辑，并且延迟到下一个 UI 周期再导航（在 `OnNavigatedTo` 内同步调用 `Frame.Navigate` 会被 Frame 忽略）。
+
+**关于 ARM 调试（重要）：**
+
+- `Debug|ARM` 与 `Release|ARM` 都启用了 .NET Native 工具链（`<UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>`）。原因：在测试用的 Lumia 950（Windows 10 Mobile）上，使用 CoreCLR 调试运行时（`UseDotNetNativeToolchain=false`）部署 Debug 包时，应用一启动就以 `0xc0000135 (STATUS_DLL_NOT_FOUND)` 退出；而同一个工程切换到 .NET Native（ARM）后即可正常启动运行。`x86` / `x64` 的 Debug 配置仍使用 CoreCLR，便于本机快速调试。
+- ARM 的 .NET Native 首次生成/切换代码后重新生成需要 1–2 分钟；断点、局部变量等调试功能照常可用，但不支持"编辑并继续"。
+- 如果以后 CoreCLR 调试运行时在你的手机上工作正常，可以在项目属性 → 生成 中取消勾选「使用 .NET Native 工具链编译」来切回（或者把 csproj 中 `Debug|ARM` 的 `UseDotNetNativeToolchain` 改回 `false`）。
+
+> 本机没有安装 Windows 10 Mobile 模拟器镜像，且 Windows 11 家庭版不提供 Hyper-V 平台（`vmms`），因此开发调试使用「本地计算机 x86 目标 + USB 连接的 Lumia 950 真机」组合；见下文"构建验证与兼容性"。
 
 ## 账户登录说明（重要）
 
@@ -121,15 +135,35 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj -c Release
 
 当前结果：**417 项检查全部通过**（`TOTAL: 417 passed, 0 failed`）。
 
+**配合假服务器在本机联调真实 UWP 界面：**
+
+```powershell
+# 在后台启动假 IMAP（14300）与假 SMTP（25250），预置 5 封收件箱邮件及已发送/草稿示例
+tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
+```
+
+然后在 VS2015 里用 `Debug|x86` 在「本地计算机」运行应用（需保持 VS 调试，UWP 调试会话才有回环访问权限），在账户页填写：
+邮箱 `user@example.com`、密码 `password123`、勾选「手动配置服务器」、IMAP `127.0.0.1:14300`（不加密）、SMTP `127.0.0.1:25250`（不加密），即可体验登录、收件箱、读信、回复、发送、已发送副本等完整流程；测试完成后在账户页「移除已保存的账户」即可清除本机保存的测试账户。
+
 ## 构建验证与兼容性
 
-- 本机未安装 VS2015，因此实际构建使用 Visual Studio 2026 的 MSBuild（18.x）完成：
-  - `Debug|x86`、`Debug|x64` 编译、XAML 编译、清单校验、PRI 生成与 `.appx` 打包全部成功（0 警告 0 错误）；
-  - `Debug|ARM` 在 MSBuild 18 上只差最后打包一步（新版打包工具要求目标 SDK ≤ 22621 才能打 ARM 包），代码与 XAML 编译正常；在 VS2015 + SDK 14393 下 `Debug|ARM` / `Release|ARM`（.NET Native）是标准配置。
+- **VS2015 实际构建与部署已验证**（本机安装了 Visual Studio 2015 Update 3 / MSBuild 14.0 / Windows 10 SDK 14393）：
+  - MSBuild 14 构建 `Debug|x86`、`Debug|ARM`（.NET Native）、`Release|ARM`（.NET Native）均编译成功；命令行直接打包时仅因未配置签名证书而停在 APPX0101（IDE 部署使用布局注册，不需要签名）。
+  - VS2015 IDE 将 `Debug|x86` 部署到「本地计算机」运行；将 `Debug|ARM` 部署到 USB 连接的 Lumia 950（Windows 10 Mobile）运行，调试器保持"正在运行"且不再出现 `0xc0000135`。此前 `Release|ARM`（.NET Native）也已在真机上确认可以进入首屏。
+  - **真实 UI 流程走查（本地 x86 + 假服务器，全程截图核对）**：首次启动直接显示「账户设置」→ 自动识别 / 手动配置服务器（不加密）→ 登录并保存 → 收件箱显示 5 封邮件（未读加粗/未读色条/星标/已读变淡/发件人首字头像/日期）→ 点开邮件详情（标题、发件人、收件人、日期、WebView 正文、底部操作栏）→「回复」进入写信页（收件人、`Re:` 主题、引用原文自动填好）→ 发送（SMTP 投递 + IMAP 追加已发送副本）→「发送成功」对话框 → 打开侧栏切换到「已发送」，看到刚发送的回复 →「账户设置 → 移除已保存的账户」清除测试数据并清空表单。
+- 新版 MSBuild（VS2026 / MSBuild 18）仍可构建本工程：`Debug|x86`、`Debug|x64` 编译、清单校验、PRI 生成与 `.appx` 打包全部成功（0 警告 0 错误）。`Debug|ARM` 在 MSBuild 18 上只差最后打包一步（新版打包工具要求目标 SDK ≤ 22621 才能打 ARM 包），代码与 XAML 编译正常。
 - **VS2015 / SDK 14393 API 兼容性**：`ContentDialog.CloseButtonText` 与 `ContentDialog.DefaultButton` 属于后续 SDK 才加入的 `IContentDialog2`，Windows 10 SDK 14393 的元数据中并不存在（VS2015 编译会报 CS1061）。应用内所有对话框已改用 14393 就已提供的 `PrimaryButtonText` / `SecondaryButtonText`。在 VS2015 的 `Debug|ARM` 实际编译反馈中，除 4 处 `CloseButtonText` 外没有其它 C# 或 XAML 错误，该问题已修复。
+- **Windows 10 Mobile 可用性注意点**：
+  - ARM 的 Debug/Release 都走 .NET Native（原因见上文）；CoreCLR 调试运行时在本测试机上会以 `0xc0000135` 退出；
+  - 首屏按账户状态直接路由（未配置账户 → 账户设置页），不再构建两个页面；
+  - `ContentDialog` 只使用 14393 已有的按钮属性（`PrimaryButtonText` / `SecondaryButtonText`），在无 `CloseButtonText` 的运行时上显示正常（已在 14393 目标上验证）；
+  - `Properties/Default.rd.xml` 已加入工程（.NET Native 运行时指令，模板默认值）；
+  - 手机端真机调试运行正常，但受限于没有手机屏幕的远程可视化，**未在真机上完成整套"填写账户 → 收发信"操作**；协议与界面流程是在本地 x86 目标上完整验证的。
 - 同一份 `PocketMail.csproj` 的兼容方式：
   - **VS2015（VisualStudioVersion = 14.0）**：目标 SDK 取 `10.0.14393.0`，忽略 `PackageReference`，由 `project.json` 还原包；
   - **新版 MSBuild**：目标 SDK 取 `10.0.26100.0`，由带条件的 `PackageReference` 还原同样的包。
+  - `Strings/zh-CN` 与 `Strings/en-US` 资源同时存在，VS2015 与新版 MSBuild 的 MakePRI 均无语言相关警告。
+- **关于模拟器**：本机未安装 Windows 10 Mobile 模拟器镜像，且操作系统为 Windows 11 家庭版、没有 Hyper-V 平台（`vmms`），Microsoft Emulator for Windows 10 Mobile 无法在本机运行；因此使用「本地计算机 x86 目标 + Lumia 950 真机」代替。若在装有 VS2015 模拟器组件的 Windows 专业版/企业版上开发，可直接把目标从「设备」切换为对应的手机模拟器部署，无需改代码。
 - 所有源码均保存为 **UTF-8 with BOM**，避免中文 Windows 下 VS2015 误按 GBK 读取中文字符串。
 
 ## 已知限制
@@ -141,7 +175,7 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj -c Release
 - 不支持在服务器端更新已有草稿（每次保存都会追加一条新草稿）。
 - 大附件会整体载入内存；发送/保存超大附件可能受手机内存限制。
 - HTML 超过约 150 万字符时退回纯文本显示（`WebView.NavigateToString` 有大小限制）。
-- 没有在真实 Windows Phone 设备或手机模拟器上进行 UI 自动化/人工点击测试；UI 行为（如系统返回键、`FileOpenPicker`/`FileSavePicker`、`PasswordVault`、`StreamSocket` 在 10586 真机上的表现）建议在 VS2015 模拟器或真机上再走一遍。
+- 真机上只验证了 ARM 构建的启动与首屏；附件选择/保存（`FileOpenPicker` / `FileSavePicker`）、`PasswordVault`、系统返回键、真实服务商的 SSL/TLS 登录等尚未在真机上逐项点测。`Debug|ARM` 首次生成需 1–2 分钟（.NET Native）。
 
 ## Git
 

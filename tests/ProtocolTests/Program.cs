@@ -33,6 +33,10 @@ namespace PocketMail.Tests
         private static async Task<int> MainAsync(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
+            if (args.Length > 0 && args[0] == "--serve")
+            {
+                return await ServeAsync(args).ConfigureAwait(false);
+            }
             _filter = args.Length > 0 ? args[0] : null;
             Console.WriteLine("PocketMail protocol test harness (.NET " + Environment.Version + ")");
 
@@ -56,6 +60,32 @@ namespace PocketMail.Tests
                 foreach (string f in Check.Failures) Console.WriteLine("  - " + f);
             }
             return Check.Failed == 0 ? 0 : 1;
+        }
+
+        /// <summary>
+        /// Manual UI testing helper: --serve [imapPort] [smtpPort] starts the fake IMAP and SMTP servers on
+        /// loopback with a few sample messages so the real UWP app can connect to them (manual server
+        /// configuration, no encryption, user@example.com / password123).
+        /// </summary>
+        private static async Task<int> ServeAsync(string[] args)
+        {
+            int imapPort = args.Length > 1 ? int.Parse(args[1], CultureInfo.InvariantCulture) : 14300;
+            int smtpPort = args.Length > 2 ? int.Parse(args[2], CultureInfo.InvariantCulture) : 25250;
+            var imap = new FakeImapServer(new FakeImapServer.ServerOptions()).Start(imapPort);
+            var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions()).Start(smtpPort);
+            imap.AddDefaultBoxes();
+            DateTimeOffset now = DateTimeOffset.Now;
+            imap.AddMessage("INBOX", TestMessages.Simple("张伟", "zhangwei@example.com", "欢迎使用轻邮", "你好！\r\n\r\n这是一封用于界面测试的示例邮件。\r\n第二行内容。\r\n\r\n—— 张伟", now.AddMinutes(-5)), null, now.AddMinutes(-5));
+            imap.AddMessage("INBOX", TestMessages.Simple("李娜", "lina@example.com", "项目进度同步", "大家好，本周项目进度如下：\r\n1. 完成登录页面\r\n2. 完成邮件列表\r\n3. 下周计划：发送邮件", now.AddHours(-2)), new[] { "\\Flagged" }, now.AddHours(-2));
+            imap.AddMessage("INBOX", TestMessages.Simple("王五", "wangwu@example.com", "会议邀请：周五下午三点", "请于周五下午三点参加项目评审会议。", now.AddDays(-1)), new[] { "\\Seen" }, now.AddDays(-1));
+            imap.AddMessage("INBOX", TestMessages.Simple("通知中心", "noreply@example.com", "这是一封用于测试长主题显示的邮件：关于二〇二七年度预算整理与下一步计划安排的通知", "正文内容较短。", now.AddDays(-2)), null, now.AddDays(-2));
+            imap.AddMessage("INBOX", TestMessages.Simple("旧邮件", "old@example.com", "上个月的邮件", "这是一封上个月的邮件。", now.AddDays(-40)), new[] { "\\Seen" }, now.AddDays(-40));
+            imap.AddMessage("Sent", TestMessages.Simple("我", "user@example.com", "已发送的测试邮件", "发送副本内容。", now.AddHours(-1)), new[] { "\\Seen" }, now.AddHours(-1));
+            imap.AddMessage("Drafts", TestMessages.Simple("我", "user@example.com", "草稿：尚未完成", "草稿正文。", now.AddHours(-3)), new[] { "\\Draft" }, now.AddHours(-3));
+            Console.WriteLine("SERVING imap=" + imap.Port + " smtp=" + smtp.Port);
+            Console.Out.Flush();
+            await Task.Delay(-1).ConfigureAwait(false);
+            return 0;
         }
 
         private static async Task Run(string name, Func<Task> test)

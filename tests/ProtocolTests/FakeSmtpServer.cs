@@ -71,7 +71,13 @@ namespace PocketMail.Tests
 
         public FakeSmtpServer Start()
         {
-            _listener = new TcpListener(IPAddress.Loopback, 0);
+            return Start(0);
+        }
+
+        /// <summary>Starts listening on the given loopback port (0 = pick a free port).</summary>
+        public FakeSmtpServer Start(int port)
+        {
+            _listener = new TcpListener(IPAddress.Loopback, port);
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _acceptTask = Task.Run((Func<Task>)AcceptLoopAsync);

@@ -1,0 +1,12 @@
+﻿<!--
+    Runtime Directives used by the .NET Native tool chain (ARM Debug and all Release configurations).
+    The defaults below are suitable for this app: XAML and x:Bind are compile-time bound, so no
+    additional reflection directives are required. If you add reflection-based code (for example
+    Type.GetType on app types or JSON serializers), declare the affected types here.
+-->
+<Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
+  <Application>
+    <!-- An Assembly element with Name="*Application*" applies to all assemblies in the app package. -->
+    <Assembly Name="*Application*" Dynamic="Required All" />
+  </Application>
+</Directives>

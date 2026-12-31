@@ -42,16 +42,16 @@ namespace PocketMail
 
         private async Task InitializePageAsync()
         {
-            // First run (or after removing the account): go to the account setup page.
+            // Fallback: the account was removed while this (cached) page was alive.
             if (!AccountStore.HasAccount)
             {
-                NavigateToAccountPage();
+                await RedirectToAccountPageAsync();
                 return;
             }
             MailAccount account = AccountStore.Load();
             if (account == null || string.IsNullOrEmpty(account.Email) || string.IsNullOrEmpty(account.Password))
             {
-                NavigateToAccountPage();
+                await RedirectToAccountPageAsync();
                 return;
             }
 
@@ -84,11 +84,16 @@ namespace PocketMail
             }
         }
 
-        private void NavigateToAccountPage()
+        /// <summary>
+        /// Redirects to the account page when no account is configured. The navigation is deferred to the
+        /// next UI tick: Frame.Navigate is ignored while the Frame is still completing the navigation that
+        /// led to this page (which is exactly the situation inside OnNavigatedTo).
+        /// </summary>
+        private async Task RedirectToAccountPageAsync()
         {
             if (_navigatingToAccount) return;
             _navigatingToAccount = true;
-            Frame.Navigate(typeof(AccountPage));
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, delegate { Frame.Navigate(typeof(AccountPage)); });
         }
 
         /// <summary>Keeps the ListView selection in sync with the folder that is actually loaded.</summary>
@@ -155,11 +160,11 @@ namespace PocketMail
             SyncFolderSelection();
         }
 
-        private void OnComposeClick(object sender, RoutedEventArgs e)
+        private async void OnComposeClick(object sender, RoutedEventArgs e)
         {
             if (AppHost.Session.Account == null)
             {
-                NavigateToAccountPage();
+                await RedirectToAccountPageAsync();
                 return;
             }
             Frame.Navigate(typeof(ComposePage));
