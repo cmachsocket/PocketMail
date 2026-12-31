@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -102,10 +102,10 @@ namespace PocketMail.Protocol
                     {
                         if (data[i] == (byte)':') { colon = i; break; }
                     }
-                    if (colon <= pos) continue; // not a valid header line
+                    if (colon <= pos) { pos = next; continue; } // not a valid header line
 
                     currentName = TextUtil.Latin1String(data, pos, colon - pos).Trim();
-                    if (currentName.Length == 0) { currentName = null; continue; }
+                    if (currentName.Length == 0) { currentName = null; pos = next; continue; }
                     currentValue = new MemoryStream();
 
                     int s = colon + 1;

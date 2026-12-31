@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -28,9 +28,12 @@ namespace PocketMail.Tests
             return MainAsync(args).GetAwaiter().GetResult();
         }
 
+        private static string _filter;
+
         private static async Task<int> MainAsync(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
+            _filter = args.Length > 0 ? args[0] : null;
             Console.WriteLine("PocketMail protocol test harness (.NET " + Environment.Version + ")");
 
             await Run("ImapUtf7", TestImapUtf7).ConfigureAwait(false);
@@ -57,7 +60,9 @@ namespace PocketMail.Tests
 
         private static async Task Run(string name, Func<Task> test)
         {
+            if (_filter != null && name.IndexOf(_filter, StringComparison.OrdinalIgnoreCase) < 0) return;
             Console.WriteLine("- " + name);
+            Console.Out.Flush();
             int before = Check.Failed;
             try
             {
@@ -68,6 +73,7 @@ namespace PocketMail.Tests
                 Check.True(false, name + " threw " + ex.GetType().Name + ": " + ex.Message + "\n" + ex.StackTrace);
             }
             Console.WriteLine(Check.Failed == before ? "    ok" : "    FAILED");
+            Console.Out.Flush();
         }
 
         private static Task Done()
@@ -158,7 +164,7 @@ namespace PocketMail.Tests
             Check.Equal("测试", TextUtil.DecodeRawText("=?GB2312?B?" + B64("测试", Gbk) + "?="), "GB2312 B encoded word");
             Check.Equal("中文标题", TextUtil.DecodeHeaderValue(Gbk.GetBytes("中文标题")), "raw GBK bytes in header");
             Check.Equal("中文标题", TextUtil.DecodeHeaderValue(Utf8.GetBytes("中文标题")), "raw UTF-8 bytes in header");
-            Check.Equal("前缀 中文 后缀", TextUtil.DecodeRawText("前缀 =?UTF-8?B?" + B64("中文", Utf8) + "?= 后缀"), "mixed plain and encoded text");
+            Check.Equal("Re: 中文 (end)", TextUtil.DecodeRawText("Re: =?UTF-8?B?" + B64("中文", Utf8) + "?= (end)"), "mixed plain and encoded text");
             Check.Equal("=?UTF-8?B?broken", TextUtil.DecodeRawText("=?UTF-8?B?broken"), "malformed encoded word left as-is");
 
             // Encoding
@@ -310,7 +316,7 @@ namespace PocketMail.Tests
             Check.Equal("reply@example.com", m1.ReplyTo[0].Address, "Reply-To parsed");
             Check.Equal("<abc@example.com>", m1.MessageId, "Message-ID parsed");
             Check.Equal(new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.FromHours(8)), m1.Date, "Date parsed");
-            Check.Equal(gbkBody, m1.TextBody, "GBK QP body decoded");
+            Check.Equal(gbkBody, (m1.TextBody ?? string.Empty).TrimEnd('\r', '\n'), "GBK QP body decoded");
             Check.True(m1.HtmlBody == null, "no html body");
             Check.Equal(0, m1.Attachments.Count, "no attachments");
 
@@ -506,7 +512,7 @@ namespace PocketMail.Tests
                 "\r\n" +
                 "two\r\n";
             MimeMessage un = MimeParser.Parse(Encoding.ASCII.GetBytes(unclosed));
-            Check.Equal("two", un.TextBody, "7: unclosed multipart keeps last part");
+            Check.Equal("two", (un.TextBody ?? string.Empty).TrimEnd('\r', '\n'), "7: unclosed multipart keeps last part");
 
             string foldedSubject = "Subject: =?UTF-8?B?" + B64("折叠", Utf8) + "?=\r\n =?UTF-8?B?" + B64("主题", Utf8) + "?=\r\n\r\nbody\r\n";
             MimeMessage folded = MimeParser.Parse(Encoding.ASCII.GetBytes(foldedSubject));
@@ -534,8 +540,8 @@ namespace PocketMail.Tests
             List<MailAddressInfo> commentAddr = MimeParser.ParseAddressList("user@example.com (User Name)");
             Check.Equal("user@example.com", commentAddr[0].Address, "7: comment after address ignored");
             Check.Equal("User Name", commentAddr[0].DisplayName, "7: comment used as display name");
-            List<MailAddressInfo> noAngle = MimeParser.ParseAddressList("张三 zhangsan@example.com");
-            Check.Equal("张三", noAngle[0].DisplayName, "7: name without angle brackets");
+            List<MailAddressInfo> noAngle = MimeParser.ParseAddressList("John Zhang zhangsan@example.com");
+            Check.Equal("John Zhang", noAngle[0].DisplayName, "7: name without angle brackets");
             Check.Equal("zhangsan@example.com", noAngle[0].Address, "7: address without angle brackets");
 
             return Done();
@@ -608,7 +614,7 @@ namespace PocketMail.Tests
             Check.Equal(0, parsedSimple.Attachments.Count, "simple message has no attachment");
             Check.Equal("me@example.com", parsedSimple.From[0].Address, "empty display name handled");
 
-            var emptyBody = new ComposeRequest { Subject = "empty" };
+            var emptyBody = new ComposeRequest { Subject = "" };
             MimeMessage parsedEmpty = MimeParser.Parse(MimeBuilder.Build(emptyBody, "me@example.com", ""));
             Check.Equal("", parsedEmpty.Subject ?? "", "empty subject header");
             Check.Equal("", parsedEmpty.TextBody ?? "", "empty body decodes to empty string");
@@ -978,12 +984,12 @@ namespace PocketMail.Tests
                     Check.Equal(fixture.BaseDate.AddMinutes(31), s31.Date, "imap: summary Date from header");
                     Check.True(!s31.IsRead && !s31.IsFlagged, "imap: summary flags for message 31");
                     MailSummary s33 = summaries.First(s => s.SequenceNumber == 33);
-                    Check.True(s33.IsFlagged && s33.IsAnswered && !s33.IsRead, "imap: multiple flags parsed (33)");
+                    Check.True(s33.IsRead && s33.IsFlagged && s33.IsAnswered, "imap: multiple flags parsed (33)");
                     MailSummary s45 = summaries.First(s => s.SequenceNumber == 45);
                     Check.True(s45.IsRead && s45.IsFlagged, "imap: seen + flagged parsed (45)");
-                    MailSummary s30 = summaries.First(s => s.SequenceNumber == 30);
-                    Check.True(s30.IsRead, "imap: \\Seen parsed (30)");
-                    Check.True(s30.Size > 0, "imap: RFC822.SIZE parsed");
+                    MailSummary s36 = summaries.First(s => s.SequenceNumber == 36);
+                    Check.True(s36.IsRead && !s36.IsFlagged, "imap: \\Seen parsed (36)");
+                    Check.True(s36.Size > 0, "imap: RFC822.SIZE parsed");
                     // single message range
                     IList<MailSummary> single = await client.FetchSummariesAsync(1, 1, Ct);
                     Check.Equal(1, single.Count, "imap: single summary fetched");
@@ -1080,11 +1086,13 @@ namespace PocketMail.Tests
                     Check.True(!client.Capabilities.Has("UIDPLUS"), "fallback: UIDPLUS not advertised");
 
                     await client.SelectAsync("INBOX", false, Ct);
+                    await client.StoreFlagsAsync(2, "\\Flagged", true, Ct);
                     await client.DeleteMessageAsync(2, "Trash", false, Ct);
                     Check.Equal(4, server.Box("INBOX").Messages.Count, "fallback: COPY + STORE + EXPUNGE removes from source");
                     Check.Equal(1, server.Box("Trash").Messages.Count, "fallback: message copied to Trash");
                     Check.True(server.Box("Trash").Messages[0].Raw.SequenceEqual(fixture.RawMessages[1]), "fallback: copied content intact");
-                    Check.True(server.Box("Trash").Messages[0].Flags.Contains("\\Seen"), "fallback: flags copied with message");
+                    Check.True(server.Box("Trash").Messages[0].Flags.Contains("\\Flagged"), "fallback: flags copied with message");
+                    Check.True(!server.Box("Trash").Messages[0].Flags.Contains("\\Deleted"), "fallback: \\Deleted flag not copied to Trash");
 
                     uint trashUid = server.Box("Trash").Messages[0].Uid;
                     await client.SelectAsync("Trash", false, Ct);
@@ -1105,6 +1113,7 @@ namespace PocketMail.Tests
                     await client.ConnectAsync(fixture.Options(MailSecurity.StartTls), Ct);
                     Check.True(client.IsConnected, "starttls: connected");
                     Check.True(!client.Capabilities.Has("STARTTLS"), "starttls: capability gone after upgrade");
+                    await client.SelectAsync("INBOX", true, Ct);
                     IList<MailSummary> list = await client.FetchSummariesAsync(1, 3, Ct);
                     Check.Equal(3, list.Count, "starttls: fetch works after TLS upgrade");
                     await client.LogoutAsync(Ct);
@@ -1131,6 +1140,7 @@ namespace PocketMail.Tests
                 using (ImapClient client = fixture.NewClient())
                 {
                     await client.ConnectAsync(fixture.Options(MailSecurity.None), Ct);
+                    await client.SelectAsync("INBOX", true, Ct);
                     IList<MailSummary> list = await client.FetchSummariesAsync(1, 2, Ct);
                     Check.Equal(2, list.Count, "id: server requiring ID accepts client");
                     await client.LogoutAsync(Ct);

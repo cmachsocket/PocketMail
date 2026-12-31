@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -30,6 +30,7 @@ namespace PocketMail.Tests
             Failed++;
             Failures.Add(message);
             Console.WriteLine("    [FAIL] " + message);
+            Console.Out.Flush();
         }
 
         public static void Equal<T>(T expected, T actual, string message)

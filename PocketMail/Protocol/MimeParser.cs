@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -625,11 +625,15 @@ namespace PocketMail.Protocol
                 string s = segments[i].Trim();
                 if (s.Length == 0) continue;
                 int colon = FindTopLevelColon(s);
-                if (colon >= 0 && s.IndexOf('@') > colon)
+                if (colon >= 0)
                 {
-                    // group syntax: "Group name: member@example.com"
-                    s = s.Substring(colon + 1).Trim();
-                    if (s.Length == 0) continue;
+                    if (colon == s.Length - 1) continue; // empty group, e.g. "undisclosed-recipients:;"
+                    if (s.IndexOf('@') > colon)
+                    {
+                        // group syntax: "Group name: member@example.com"
+                        s = s.Substring(colon + 1).Trim();
+                        if (s.Length == 0) continue;
+                    }
                 }
                 MailAddressInfo info = ParseSingleAddress(s, true);
                 if (info != null) result.Add(info);
@@ -653,7 +657,11 @@ namespace PocketMail.Protocol
                 string segment = segments[i].Trim();
                 if (segment.Length == 0) continue;
                 int colon = FindTopLevelColon(segment);
-                if (colon >= 0 && segment.IndexOf('@') > colon) segment = segment.Substring(colon + 1).Trim();
+                if (colon >= 0)
+                {
+                    if (colon == segment.Length - 1) { invalid.Add(segment); continue; }
+                    if (segment.IndexOf('@') > colon) segment = segment.Substring(colon + 1).Trim();
+                }
                 if (segment.Length == 0) continue;
 
                 MailAddressInfo info = ParseSingleAddress(segment, false);

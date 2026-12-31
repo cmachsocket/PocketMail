@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -98,7 +98,7 @@ namespace PocketMail.Protocol
         public static string StripCrLf(string text)
         {
             if (string.IsNullOrEmpty(text)) return string.Empty;
-            return text.Replace("\r", " ").Replace("\n", " ");
+            return text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
         }
 
         // ---------------------------------------------------------------------
@@ -741,6 +741,8 @@ namespace PocketMail.Protocol
             value = DateTimeOffset.MinValue;
             if (string.IsNullOrWhiteSpace(text)) return false;
             string s = Regex.Replace(text.Trim(), @"\s+", " ");
+            // Ignore the optional leading weekday: many real mails carry a wrong one and .NET rejects mismatches.
+            s = Regex.Replace(s, @"^[A-Za-z]{3,9},\s*", string.Empty);
             s = Regex.Replace(s, @"\s*\([^)]*\)\s*$", string.Empty).Trim();
             DateTimeOffset parsed;
             if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out parsed))

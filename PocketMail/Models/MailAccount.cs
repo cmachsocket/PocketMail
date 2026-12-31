@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using PocketMail.Protocol;
 
 namespace PocketMail.Models
