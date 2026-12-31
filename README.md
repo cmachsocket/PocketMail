@@ -30,6 +30,7 @@ PocketMail/
 ├─ PocketMail.sln                VS2015 解决方案
 ├─ README.md
 ├─ .gitignore
+├─ .opencode/skills/w10m-uwp-dev/  W10M UWP 开发 AI Skill 与标准工作流（本仓库核心产出，详见下文）
 ├─ PocketMail/                   UWP 应用项目
 │  ├─ PocketMail.csproj          双模式工程文件（VS2015 用 project.json；新版 MSBuild 用 PackageReference）
 │  ├─ project.json               VS2015 / NuGet 3.x 依赖与运行时（含 ARM/AOT）
@@ -173,8 +174,29 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
   - **VS2015（VisualStudioVersion = 14.0）**：目标 SDK 取 `10.0.14393.0`，忽略 `PackageReference`，由 `project.json` 还原包；
   - **新版 MSBuild**：目标 SDK 取 `10.0.26100.0`，由带条件的 `PackageReference` 还原同样的包。
   - `Strings/zh-CN` 与 `Strings/en-US` 资源同时存在，VS2015 与新版 MSBuild 的 MakePRI 均无语言相关警告。
-- **关于模拟器**：本机未安装 Windows 10 Mobile 模拟器镜像，且操作系统为 Windows 11 家庭版、没有 Hyper-V 平台（`vmms`），Microsoft Emulator for Windows 10 Mobile 无法在本机运行；因此使用「本地计算机 x86 目标 + Lumia 950 真机」代替。若在装有 VS2015 模拟器组件的 Windows 专业版/企业版上开发，可直接把目标从「设备」切换为对应的手机模拟器部署，无需改代码。
+- **关于模拟器**：本机未安装 Windows 10 Mobile 模拟器镜像，且操作系统为 Windows 11 家庭版、没有完整的 Hyper-V 平台，Microsoft Emulator for Windows 10 Mobile 无法在本机运行；因此使用「本地计算机 x86 目标 + Lumia 950 真机」代替。若在装有 VS2015 模拟器组件的 Windows 专业版/企业版上开发，可直接把目标从「设备」切换为对应的手机模拟器部署，无需改代码。
 - 所有源码均保存为 **UTF-8 with BOM**，避免中文 Windows 下 VS2015 误按 GBK 读取中文字符串。
+
+## AI 开发 Skill 与工作流（w10m-uwp-dev）
+
+本仓库最重要的产出物是面向「用 VS2015 开发 Windows 10 Mobile / w10m UWP 应用」的可复用 AI 规范；PocketMail 只是它的验证载体。
+
+- **Skill 入口**：`.opencode/skills/w10m-uwp-dev/SKILL.md`（OpenCode 项目级 skill，本仓库内自动发现；同时已安装到全局 `C:\Users\cmach_socket\.config\opencode\skills\w10m-uwp-dev`，任意会话可用）。
+- **标准工作流**：`references/workflow.md`，Phase 0–8 每阶段带通过门（Gate）与证据要求：
+  0. 环境探测 → 1. 工程骨架 → 2. 实现（C# 6 / SDK 14393 约束）→ 3. 纯逻辑测试 + 假服务器 → 4. VS2015 构建门（x86 + ARM .NET Native）→ 5. 本地 x86 真实 UI 自动化验证 → 6. 真机部署门 → 7. Device Portal 启动/进程/崩溃验证 → 8. 清理与报告。
+- **参考文档**（`references/`）：
+  - `workflow.md`：完整阶段、命令、判定点、报告模板；
+  - `environment-and-build.md`：VS2015 / MSBuild 14 / SDK 14393 探测、双模式 csproj + project.json、构建结果解读、VS2015 IDE 自动化部署要点、Home 版无完整 Hyper-V 模拟器的事实；
+  - `api-compatibility-csharp6.md`：C# 6 限制、14393 与 UWP 5.1.0 实测 API 差异（如 `ContentDialog` 无 `CloseButtonText`）、XAML/x:Bind、存储与生命周期；
+  - `device-portal.md`：手机 Device Portal 配对（当前 PIN + CSRF/WMID cookie）与已验证 REST 端点（`os/info`、`packagemanager/packages`、`resourcemanager/processes`、`taskmanager/app`、`debug/dump/usermode/dumps` 等）；
+  - `local-ui-testing.md`：本地 x86 + 假服务器 + DPI 感知 UIA 自测方法；
+  - `pitfalls.md`：按类别整理的故障排查表；
+  - `verification-checklist.md`：完成定义（DoD）、证据矩阵与报告要求。
+- **脚本与模板**（`scripts/`、`templates/`）：
+  - `probe-environment.ps1`（环境体检）、`ensure-utf8-bom.ps1`（BOM 检查/修复）、`build-vs2015.ps1`（MSBuild 14/现代 MSBuild 包装，区分 APPX0101 与真实错误）、`device-portal.ps1`（pair/info/packages/processes/launch/watch/stop/dumps）、`ui-automation-helpers.ps1`（DPI 感知 UIA 辅助函数）；
+  - `UwpApp.csproj.template`、`project.json`、`Package.appxmanifest.template`、`Default.rd.xml`、`Resources.resw.template`、`app-first-page-routing.cs.txt`、`App.sln.template`。
+- **使用方式**：新开 w10m / VS2015 UWP 任务时直接说需求即可触发该 skill（或让 AI “读取 w10m-uwp-dev skill”）；第一步运行 `scripts/probe-environment.ps1`，之后严格按 `references/workflow.md` 的阶段门推进。
+- **本仓库内的脚本验证记录**（Windows PowerShell 5.1 实跑）：`probe-environment.ps1` 语法解析通过、运行 0 FAIL；`build-vs2015.ps1` 用 VS2015 构建 `Debug|x86`（`-Rebuild`，仅剩预期的 APPX0101 签名错误）与 `Debug|ARM`（.NET Native，仅 APPX0101），并用现代 MSBuild 18 构建 `Debug|x86`（0 警告 0 错误）；`ensure-utf8-bom.ps1 -Check` 12/12 通过；`ui-automation-helpers.ps1` 可正常加载；`device-portal.ps1` 在手机当前不可达时返回明确错误与退出码 1。另外记录了 CLI 增量构建遗留 `MakeAppx` 映射错误时用 `-Rebuild` 复现稳定结果的注意事项。
 
 ## 已知限制
 

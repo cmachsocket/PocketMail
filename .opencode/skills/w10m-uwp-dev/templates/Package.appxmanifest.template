@@ -1,0 +1,61 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  W10M-compatible UWP package manifest template.
+  Tokens to replace:
+    {{PackageIdentityName}}   e.g. MyMail.Mail (two-part name; must match what Device Portal shows as PackageFamilyName prefix)
+    {{Publisher}}             e.g. CN=MyMail (any valid DN; IDE layout deployment needs no matching certificate)
+    {{PhoneProductId}}        new GUID (any unique GUID)
+    {{DisplayName}}           user-visible app name (e.g. 轻邮); also used as the UWP window title on desktop
+    {{PublisherDisplayName}}  e.g. MyMail
+    {{Description}}           short description
+    {{EntryPoint}}            namespace of App, e.g. MyMail.App  (RootNamespace + ".App")
+  Keep TargetDeviceFamily MinVersion at 10.0.10586.0 and MaxVersionTested at 10.0.14393.0 for W10M.
+-->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    IgnorableNamespaces="uap mp">
+
+  <Identity Name="{{PackageIdentityName}}" Publisher="{{Publisher}}" Version="1.0.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="{{PhoneProductId}}" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+
+  <Properties>
+    <DisplayName>{{DisplayName}}</DisplayName>
+    <PublisherDisplayName>{{PublisherDisplayName}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.10586.0" MaxVersionTested="10.0.14393.0" />
+    <TargetDeviceFamily Name="Windows.Mobile" MinVersion="10.0.10586.0" MaxVersionTested="10.0.14393.0" />
+  </Dependencies>
+
+  <!-- Default language must have a matching Strings\<lang>\Resources.resw (PRIResource in csproj). -->
+  <Resources>
+    <Resource Language="zh-CN" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="{{EntryPoint}}">
+      <uap:VisualElements
+          DisplayName="{{DisplayName}}"
+          Description="{{Description}}"
+          BackgroundColor="#0078D4"
+          Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+            Wide310x150Logo="Assets\Wide310x150Logo.png"
+            Square71x71Logo="Assets\Square71x71Logo.png" />
+        <uap:SplashScreen
+            Image="Assets\SplashScreen.png"
+            BackgroundColor="#0078D4" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>

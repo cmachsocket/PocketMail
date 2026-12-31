@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Runtime Directives for the .NET Native tool chain (ARM Debug and all Release configurations).
+  Include this file as Content in the csproj and set CopyToOutputDirectory=PreserveNewest so VS2015
+  does not warn about a missing runtime directives file.
+  If you add reflection-based code (Type.GetType on app types, JSON serializers, etc.), declare
+  the affected types/assemblies here; XAML x:Bind is compile-time and needs nothing extra.
+-->
+<Directives xmlns="http://schemas.microsoft.com/netfx/2013/01/metadata">
+  <Application>
+    <Assembly Name="*Application*" Dynamic="Required All" />
+  </Application>
+</Directives>
