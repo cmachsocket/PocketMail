@@ -199,12 +199,17 @@ function Test-ProbeEnvironmentReport {
     Assert-Match $r.Output 'Summary: \d+ FAIL, \d+ WARN'
     Assert-Match $r.Output 'VS2015 devenv'
     Assert-Match $r.Output 'MSBuild 14'
-    Assert-Match $r.Output 'SDK 10\.0\.14393\.0'
-    Assert-Match $r.Output 'ContentDialog metadata'
     Assert-Match $r.Output 'Phone \(PnP\)'
     $devenv = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio 14.0\Common7\IDE\devenv.exe'
     if (Test-Path -LiteralPath $devenv) {
         Assert-Match $r.Output '\[PASS\] VS2015 devenv' 'VS2015 is installed on this host, expected PASS'
+    }
+    # The 14393 SDK header is only present on hosts that have the VS2015 UWP workload;
+    # the probe skips the ContentDialog metadata line elsewhere (e.g. GitHub-hosted runners).
+    $header14393 = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include\10.0.14393.0\winrt\windows.ui.xaml.controls.h'
+    if (Test-Path -LiteralPath $header14393) {
+        Assert-Match $r.Output 'SDK 10\.0\.14393\.0'
+        Assert-Match $r.Output 'ContentDialog metadata'
     }
 }
 
