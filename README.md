@@ -126,6 +126,7 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj -c Release
 - 本机未安装 VS2015，因此实际构建使用 Visual Studio 2026 的 MSBuild（18.x）完成：
   - `Debug|x86`、`Debug|x64` 编译、XAML 编译、清单校验、PRI 生成与 `.appx` 打包全部成功（0 警告 0 错误）；
   - `Debug|ARM` 在 MSBuild 18 上只差最后打包一步（新版打包工具要求目标 SDK ≤ 22621 才能打 ARM 包），代码与 XAML 编译正常；在 VS2015 + SDK 14393 下 `Debug|ARM` / `Release|ARM`（.NET Native）是标准配置。
+- **VS2015 / SDK 14393 API 兼容性**：`ContentDialog.CloseButtonText` 与 `ContentDialog.DefaultButton` 属于后续 SDK 才加入的 `IContentDialog2`，Windows 10 SDK 14393 的元数据中并不存在（VS2015 编译会报 CS1061）。应用内所有对话框已改用 14393 就已提供的 `PrimaryButtonText` / `SecondaryButtonText`。在 VS2015 的 `Debug|ARM` 实际编译反馈中，除 4 处 `CloseButtonText` 外没有其它 C# 或 XAML 错误，该问题已修复。
 - 同一份 `PocketMail.csproj` 的兼容方式：
   - **VS2015（VisualStudioVersion = 14.0）**：目标 SDK 取 `10.0.14393.0`，忽略 `PackageReference`，由 `project.json` 还原包；
   - **新版 MSBuild**：目标 SDK 取 `10.0.26100.0`，由带条件的 `PackageReference` 还原同样的包。

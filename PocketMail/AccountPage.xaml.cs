@@ -335,7 +335,7 @@ namespace PocketMail
             dialog.Title = "移除账户";
             dialog.Content = "移除后将清除本机保存的邮箱账户、密码（授权码）和服务器配置，需要重新填写才能收发邮件。";
             dialog.PrimaryButtonText = "移除";
-            dialog.CloseButtonText = "取消";
+            dialog.SecondaryButtonText = "取消";
 
             ContentDialogResult result;
             try { result = await dialog.ShowAsync(); }

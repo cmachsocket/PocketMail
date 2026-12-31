@@ -120,7 +120,8 @@ namespace PocketMail
             var dialog = new ContentDialog();
             dialog.Title = title;
             dialog.Content = message;
-            dialog.CloseButtonText = "确定";
+            // ContentDialog.CloseButtonText is not available in the 14393 SDK used by VS2015.
+            dialog.PrimaryButtonText = "确定";
             try { await dialog.ShowAsync(); } catch { }
         }
 

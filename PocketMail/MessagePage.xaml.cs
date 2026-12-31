@@ -234,7 +234,9 @@ namespace PocketMail
             var dialog = new ContentDialog();
             dialog.Title = title;
             dialog.Content = message;
-            dialog.CloseButtonText = "确定";
+            // Windows 10 SDK 14393 (VS2015) does not expose ContentDialog.CloseButtonText yet;
+            // PrimaryButtonText / SecondaryButtonText are available since the first UWP SDK.
+            dialog.PrimaryButtonText = "确定";
             try { await dialog.ShowAsync(); } catch { }
         }
 
@@ -320,7 +322,7 @@ namespace PocketMail
             dialog.Title = "删除邮件";
             dialog.Content = permanent ? "这封邮件将被永久删除，无法恢复。" : "这封邮件将被移到「已删除」，之后可以在「已删除」中永久删除。";
             dialog.PrimaryButtonText = "删除";
-            dialog.CloseButtonText = "取消";
+            dialog.SecondaryButtonText = "取消";
 
             ContentDialogResult result;
             try { result = await dialog.ShowAsync(); }
