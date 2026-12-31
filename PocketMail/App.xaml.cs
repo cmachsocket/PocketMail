@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Text;
 using PocketMail.Models;
 using PocketMail.Services;
 using Windows.ApplicationModel;
@@ -23,9 +22,8 @@ namespace PocketMail
 
         public App()
         {
-            // Register legacy code pages (GBK / GB2312 / GB18030, Big5, ...) for decoding Chinese mails.
-            try { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); } catch { }
-
+            // Code page registration (GBK / GB18030 / Big5 ...) happens lazily in TextUtil's static constructor
+            // on first use, so the first frame does not pay for loading legacy encodings.
             this.InitializeComponent();
             this.Suspending += OnSuspending;
             Session = new MailSession(delegate { return new SocketTransport(); });

@@ -150,7 +150,15 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
 - **VS2015 实际构建与部署已验证**（本机安装了 Visual Studio 2015 Update 3 / MSBuild 14.0 / Windows 10 SDK 14393）：
   - MSBuild 14 构建 `Debug|x86`、`Debug|ARM`（.NET Native）、`Release|ARM`（.NET Native）均编译成功；命令行直接打包时仅因未配置签名证书而停在 APPX0101（IDE 部署使用布局注册，不需要签名）。
   - VS2015 IDE 将 `Debug|x86` 部署到「本地计算机」运行；将 `Debug|ARM` 部署到 USB 连接的 Lumia 950（Windows 10 Mobile）运行，调试器保持"正在运行"且不再出现 `0xc0000135`。此前 `Release|ARM`（.NET Native）也已在真机上确认可以进入首屏。
-  - **真实 UI 流程走查（本地 x86 + 假服务器，全程截图核对）**：首次启动直接显示「账户设置」→ 自动识别 / 手动配置服务器（不加密）→ 登录并保存 → 收件箱显示 5 封邮件（未读加粗/未读色条/星标/已读变淡/发件人首字头像/日期）→ 点开邮件详情（标题、发件人、收件人、日期、WebView 正文、底部操作栏）→「回复」进入写信页（收件人、`Re:` 主题、引用原文自动填好）→ 发送（SMTP 投递 + IMAP 追加已发送副本）→「发送成功」对话框 → 打开侧栏切换到「已发送」，看到刚发送的回复 →「账户设置 → 移除已保存的账户」清除测试数据并清空表单。
+  - **真实 UI 流程走查（本地 x86 + 假服务器，全程截图核对）**：
+    - 首次启动直接显示「账户设置」；输入 `someone@163.com` 自动填入 `imap.163.com:993` / `smtp.163.com:465`；切换到「QQ 邮箱」预设自动变为 `imap.qq.com:993` / `smtp.qq.com:465`；再改为手动配置 `127.0.0.1:14300` / `25250`（不加密）→ 登录并保存；
+    - 收件箱显示 5 封邮件（未读加粗 / 未读色条 / 星标 / 已读变淡 / 发件人首字头像 / 日期）；侧栏可切换「已发送」「草稿箱」「已删除」等文件夹；
+    - 打开邮件详情（主题、发件人、收件人、日期、WebView 正文、底部操作栏），未读邮件阅读后自动变已读；点击星标取消后返回列表，该行星标与未读色条同步消失；
+    - 「回复」→ 写信页自动填好收件人、`Re:` 主题和带署名行的引用原文 → 发送 →「发送成功」对话框（已发送副本保存成功）→「已发送」中出现该回复；
+    - 从列表「写邮件」新建邮件并发送 → 出现在「已发送」；「存草稿」→ 对话框提示 → 出现在「草稿箱」；
+    - 删除邮件 → 确认框提示将移到「已删除」→ 列表行消失 →「已删除」中出现该邮件 → 在「已删除」再次删除 → 确认框提示将永久删除 → 该文件夹变为空状态；
+    - 输入错误密码 → 页面顶部显示中文错误提示（`登录失败：…[AUTHENTICATIONFAILED] Invalid credentials…` 及授权码注意事项）；
+    - 「账户设置 → 移除已保存的账户」→ 确认后表单清空；重启应用仍直接进入全新的「账户设置」首屏（本机测试账户数据已清除）。
 - 新版 MSBuild（VS2026 / MSBuild 18）仍可构建本工程：`Debug|x86`、`Debug|x64` 编译、清单校验、PRI 生成与 `.appx` 打包全部成功（0 警告 0 错误）。`Debug|ARM` 在 MSBuild 18 上只差最后打包一步（新版打包工具要求目标 SDK ≤ 22621 才能打 ARM 包），代码与 XAML 编译正常。
 - **VS2015 / SDK 14393 API 兼容性**：`ContentDialog.CloseButtonText` 与 `ContentDialog.DefaultButton` 属于后续 SDK 才加入的 `IContentDialog2`，Windows 10 SDK 14393 的元数据中并不存在（VS2015 编译会报 CS1061）。应用内所有对话框已改用 14393 就已提供的 `PrimaryButtonText` / `SecondaryButtonText`。在 VS2015 的 `Debug|ARM` 实际编译反馈中，除 4 处 `CloseButtonText` 外没有其它 C# 或 XAML 错误，该问题已修复。
 - **Windows 10 Mobile 可用性注意点**：
@@ -158,6 +166,7 @@ tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
   - 首屏按账户状态直接路由（未配置账户 → 账户设置页），不再构建两个页面；
   - `ContentDialog` 只使用 14393 已有的按钮属性（`PrimaryButtonText` / `SecondaryButtonText`），在无 `CloseButtonText` 的运行时上显示正常（已在 14393 目标上验证）；
   - `Properties/Default.rd.xml` 已加入工程（.NET Native 运行时指令，模板默认值）；
+  - 代码页（GBK / GB18030 / Big5 等）的注册延迟到首次文本解码（`TextUtil` 静态构造函数）时才执行，App 构造与首屏不承担这部分初始化开销；
   - 手机端真机调试运行正常，但受限于没有手机屏幕的远程可视化，**未在真机上完成整套"填写账户 → 收发信"操作**；协议与界面流程是在本地 x86 目标上完整验证的。
 - 同一份 `PocketMail.csproj` 的兼容方式：
   - **VS2015（VisualStudioVersion = 14.0）**：目标 SDK 取 `10.0.14393.0`，忽略 `PackageReference`，由 `project.json` 还原包；
