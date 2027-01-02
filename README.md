@@ -1,4 +1,4 @@
-# 轻邮 PocketMail
+﻿# 轻邮 PocketMail
 
 一个用 **Visual Studio 2015** 开发的 Windows Phone / Windows 10 UWP 邮箱客户端（C# + XAML，多账户 + 聚合收件箱 + Microsoft OAuth）。
 
@@ -34,7 +34,6 @@ PocketMail/
 ├─ PocketMail.sln                VS2015 解决方案
 ├─ README.md
 ├─ .gitignore
-├─ .opencode/skills/w10m-uwp-dev/  W10M UWP 开发 AI Skill 与标准工作流（本仓库核心产出，详见下文）
 ├─ PocketMail/                   UWP 应用项目
 │  ├─ PocketMail.csproj          双模式工程文件（VS2015 用 project.json；新版 MSBuild 用 PackageReference）
 │  ├─ project.json               VS2015 / NuGet 3.x 依赖与运行时（含 ARM/AOT）
@@ -241,33 +240,9 @@ cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=pocketmail.mail_2n7kbm4x0d6ng
 
 ## AI 开发 Skill 与工作流（w10m-uwp-dev）
 
-本仓库最重要的产出物是面向「用 VS2015 开发 Windows 10 Mobile / w10m UWP 应用」的可复用 AI 规范；PocketMail 只是它的验证载体。
+W10M UWP 开发 AI Skill 与标准工作流已拆分到独立仓库维护：https://github.com/cmachsocket/w10m-uwp-dev 。
 
-- **Skill 入口**：`.opencode/skills/w10m-uwp-dev/SKILL.md`（OpenCode 项目级 skill，本仓库内自动发现；同时已安装到全局 `C:\Users\cmach_socket\.config\opencode\skills\w10m-uwp-dev`，任意会话可用）。
-- **标准工作流**：`references/workflow.md`，Phase 0–8 每阶段带通过门（Gate）与证据要求：
-  0. 环境探测 → 1. 工程骨架 → 2. 实现（C# 6 / SDK 14393 约束）→ 3. 纯逻辑测试 + 假服务器 → 4. VS2015 构建门（x86 + ARM .NET Native）→ 5. 本地 x86 真实 UI 自动化验证 → 6. 真机部署门 → 7. Device Portal 启动/进程/崩溃验证 → 8. 清理与报告。
-- **参考文档**（`references/`）：
-  - `workflow.md`：完整阶段、命令、判定点、报告模板；
-  - `environment-and-build.md`：VS2015 / MSBuild 14 / SDK 14393 探测、双模式 csproj + project.json、构建结果解读、VS2015 IDE 自动化部署要点、Home 版无完整 Hyper-V 模拟器的事实；
-  - `api-compatibility-csharp6.md`：C# 6 限制、14393 与 UWP 5.1.0 实测 API 差异（如 `ContentDialog` 无 `CloseButtonText`）、XAML/x:Bind、存储与生命周期；
-  - `device-portal.md`：手机 Device Portal 配对（当前 PIN + CSRF/WMID cookie）与已验证 REST 端点（`os/info`、`packagemanager/packages`、`resourcemanager/processes`、`taskmanager/app`、`debug/dump/usermode/dumps` 等）；
-  - `local-ui-testing.md`：本地 x86 + 假服务器 + DPI 感知 UIA 自测方法；
-  - `pitfalls.md`：按类别整理的故障排查表；
-  - `verification-checklist.md`：完成定义（DoD）、证据矩阵与报告要求。
-- **脚本与模板**（`scripts/`、`templates/`）：
-  - `probe-environment.ps1`（环境体检）、`ensure-utf8-bom.ps1`（BOM 检查/修复）、`build-vs2015.ps1`（MSBuild 14/现代 MSBuild 包装，区分 APPX0101 与真实错误）、`device-portal.ps1`（pair/info/packages/processes/launch/watch/stop/dumps）、`ui-automation-helpers.ps1`（DPI 感知 UIA 辅助函数）；
-  - `UwpApp.csproj.template`、`project.json`、`Package.appxmanifest.template`、`Default.rd.xml`、`Resources.resw.template`、`app-first-page-routing.cs.txt`、`App.sln.template`。
-- **单元测试**（`tests/Invoke-SkillTests.ps1`）：自包含测试运行器，不依赖 Pester、网络、手机或 VS2015（宿主机相关的断言自动适配），共 15 个测试 / 80+ 断言，覆盖：
-  - `ensure-utf8-bom.ps1`：补 BOM、`-Check` 退出码与不改文件、`-Quiet`、忽略 `.md`、排除 `bin/`/`obj/`、跳过 UTF-16；
-  - `probe-environment.ps1`：退出码与报告结构（VS2015 存在时要求 PASS）；
-  - `build-vs2015.ps1`：参数错误路径、MsBuild 参数组合（`-Rebuild`/`-Modern`）、`Get-BuildDiagnostics` 对 CS 错误、`MakeAppx : error :`、`APPX0101`、`APPX4001` 的分类；
-  - `device-portal.ps1`：Netscape cookie jar 解析（含 `#HttpOnly_`）、`Get-CookieValue`、Base64 + URL 转义、CLI 参数校验（无网络请求）；
-  - `ui-automation-helpers.ps1`：加载、函数/原生类型齐全、无对话框时不抛异常；
-  - Skill 完整性：`SKILL.md` frontmatter 与引用路径存在、全部 `.ps1` 带 BOM、模板替换 token 后 XML/JSON 合法、csproj 模板 `Debug|ARM` 使用 .NET Native、`Debug|x86` 不使用、模板不含本次会话的真实 PIN/IP/cookie 文件名。
-  - 运行方式（Windows PowerShell 5.1）：`powershell -NoProfile -ExecutionPolicy Bypass -File .opencode\skills\w10m-uwp-dev\tests\Invoke-SkillTests.ps1`（加 `-Filter portal` 等可只跑子集）；本机结果：**15 passed, 0 failed, 0 skipped**。
-  - GitHub Actions：`.github/workflows/skill-tests.yml` 在 `windows-latest` 上每次 push / PR 运行同一套 skill 单元测试，并运行 `tests/ProtocolTests` 协议测试（当前 741 项断言）。
-- **使用方式**：新开 w10m / VS2015 UWP 任务时直接说需求即可触发该 skill（或让 AI “读取 w10m-uwp-dev skill”）；第一步运行 `scripts/probe-environment.ps1`，之后严格按 `references/workflow.md` 的阶段门推进。
-- **本仓库内的脚本验证记录**（Windows PowerShell 5.1 实跑）：`probe-environment.ps1` 语法解析通过、运行 0 FAIL；`build-vs2015.ps1` 用 VS2015 构建 `Debug|x86`（`-Rebuild`，仅剩预期的 APPX0101 签名错误）与 `Debug|ARM`（.NET Native，仅 APPX0101），并用现代 MSBuild 18 构建 `Debug|x86`（0 警告 0 错误）；`ensure-utf8-bom.ps1 -Check` 通过；`ui-automation-helpers.ps1` 可正常加载；`device-portal.ps1` 在手机当前不可达时返回明确错误与退出码 1。另外记录了 CLI 增量构建遗留 `MakeAppx` 映射错误时用 `-Rebuild` 复现稳定结果的注意事项。
+PocketMail 不再内嵌 `.opencode/skills/w10m-uwp-dev` 副本；协议测试由 `.github/workflows/protocol-tests.yml` 在 push / PR 时运行。
 
 ## 已知限制
 

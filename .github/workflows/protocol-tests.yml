@@ -1,4 +1,4 @@
-name: Skill tests
+name: Protocol tests
 
 on:
   push:
@@ -8,16 +8,11 @@ permissions:
   contents: read
 
 jobs:
-  skill-tests:
+  protocol-tests:
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Run w10m-uwp-dev skill unit tests (Windows PowerShell 5.1)
-        shell: powershell
-        run: |
-          & .\.opencode\skills\w10m-uwp-dev\tests\Invoke-SkillTests.ps1
 
       - name: Run protocol tests (net10.0)
         shell: pwsh
