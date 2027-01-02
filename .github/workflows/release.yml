@@ -15,5 +15,4 @@ jobs:
       csproj: PocketMail\PocketMail.csproj
       project_dir: PocketMail
       artifact_name: PocketMail-W10M-ARM
-      zip_name: PocketMail.Mail-W10M-ARM.zip
       patch_csproj: true
