@@ -1,0 +1,108 @@
+name: Release W10M ARM
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-arm:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Adapt project for modern MSBuild (.NET Native ARM)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = 'PocketMail\PocketMail.csproj'
+          [xml]$doc = Get-Content $path -Raw
+          $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+          $ns.AddNamespace('m', 'http://schemas.microsoft.com/developer/msbuild/2003')
+          $rids = $doc.SelectSingleNode('//m:RuntimeIdentifiers', $ns)
+          if ($rids -and $rids.InnerText -notmatch 'win10-arm-aot') {
+            $rids.InnerText = $rids.InnerText.Replace('win10-arm;', 'win10-arm;win10-arm-aot;')
+          }
+          foreach ($node in $doc.SelectNodes('//m:RuntimeIdentifier', $ns)) {
+            if ($node.InnerText -eq 'win10-arm') { $node.InnerText = 'win10-arm-aot' }
+          }
+          foreach ($node in $doc.SelectNodes('//m:PackageReference[@Include="Microsoft.NETCore.UniversalWindowsPlatform"]/m:Version', $ns)) {
+            $node.InnerText = '6.2.14'
+          }
+          $doc.Save((Join-Path (Get-Location) $path))
+      - name: Restore
+        shell: pwsh
+        run: |
+          msbuild PocketMail\PocketMail.csproj /t:Restore /p:Configuration=Release /p:Platform=ARM /p:TargetPlatformVersion=10.0.19041.0 /p:TargetPlatformMinVersion=10.0.10586.0 /nologo /v:minimal
+
+      - name: Build ARM (.NET Native)
+        shell: pwsh
+        run: |
+          msbuild PocketMail\PocketMail.csproj /t:Build /p:Configuration=Release /p:Platform=ARM /p:TargetPlatformVersion=10.0.19041.0 /p:TargetPlatformMinVersion=10.0.10586.0 /p:AppxBundle=Never /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=false /nologo /v:minimal
+
+      - name: Sign and package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'PocketMail'
+          $manifest = [xml](Get-Content "$project\Package.appxmanifest" -Raw)
+          $publisher = $manifest.Package.Identity.Publisher
+          $name = $manifest.Package.Identity.Name
+
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $publisher -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable -KeyLength 2048 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(5)
+          $password = ConvertTo-SecureString -String 'w10m-release' -Force -AsPlainText
+          $pfx = Join-Path $env:RUNNER_TEMP 'release.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 'release.cer'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer -Type CERT | Out-Null
+
+          $appx = Get-ChildItem "$project\AppPackages" -Recurse -Filter '*_ARM.appx' |
+            Where-Object { $_.DirectoryName -notmatch '\\Dependencies\\' } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $appx) { throw 'ARM appx not found' }
+
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match '\\x64\\signtool.exe$' } |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+
+          $stage = Join-Path $env:RUNNER_TEMP 'stage'
+          $out = Join-Path $env:RUNNER_TEMP 'artifacts'
+          New-Item -ItemType Directory -Force -Path $stage, $out | Out-Null
+          $signed = Join-Path $stage ($name + '_ARM.appx')
+          Copy-Item $appx.FullName $signed
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p 'w10m-release' $signed
+          if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+
+          Copy-Item $cer (Join-Path $stage ($name + '.cer'))
+          $deps = Join-Path $appx.DirectoryName 'Dependencies\ARM'
+          if (Test-Path $deps) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $stage 'Dependencies') | Out-Null
+            Copy-Item (Join-Path $deps '*') (Join-Path $stage 'Dependencies')
+          }
+          @'
+          Windows 10 Mobile (ARM32) install:
+          1. Copy the .cer to the phone and install it (LocalMachine\TrustedPeople or Root).
+          2. Install Dependencies\*.appx if not already present.
+          3. Install the signed appx via Device Portal or sideloading.
+          '@ | Set-Content (Join-Path $stage 'INSTALL.txt') -Encoding UTF8
+
+          $zip = Join-Path $out 'PocketMail.Mail-W10M-ARM.zip'
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+          Get-ChildItem $out | ForEach-Object { Write-Output $_.FullName }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketMail-W10M-ARM
+          path: ${{ runner.temp }}/artifacts/*.zip
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ runner.temp }}/artifacts/PocketMail.Mail-W10M-ARM.zip" --clobber
