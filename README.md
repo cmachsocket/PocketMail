@@ -25,6 +25,7 @@
 - 删除：移动到「已删除」（优先 `MOVE`，否则 `COPY + \Deleted + EXPUNGE`），在「已删除」中永久删除（`UID EXPUNGE` / `EXPUNGE`）。
 - 已读/未读、星标切换；在列表与详情之间同步状态。
 - 网络异常、超时、认证失败、协议错误均映射为中文提示；读操作在连接被服务器断开后自动重连并重试一次。
+- **WebDAV 日历与联系人导入**：侧栏新增「日历与联系人导入」入口。填写 WebDAV 地址（可分别指定日历目录与联系人目录，也支持直接填写单个 `.ics`/`.vcf` 文件地址）和用户名/密码后，应用通过 `PROPFIND` 递归发现文件，解析 iCalendar（`VCALENDAR`/`VEVENT`）与 vCard（2.1/3.0/4.0），将日程写入系统日历中的指定日历（默认「轻邮导入」），将联系人写入系统「人脉」中应用自己的指定联系人分组（默认「轻邮导入」）。支持重复导入更新（按稳定 RemoteId/RoamingId 去重）、进度与结果摘要、错误/警告提示；需要清单中的 `appointments` 与 `contacts` 能力。
 
 ## 目录结构
 
@@ -37,23 +38,27 @@ PocketMail/
 ├─ PocketMail/                   UWP 应用项目
 │  ├─ PocketMail.csproj          双模式工程文件（VS2015 用 project.json；新版 MSBuild 用 PackageReference）
 │  ├─ project.json               VS2015 / NuGet 3.x 依赖与运行时（含 ARM/AOT）
-│  ├─ Package.appxmanifest       应用清单（internetClient 能力、手机身份、磁贴与启动画面）
+│  ├─ Package.appxmanifest       应用清单（internetClient + appointments + contacts 能力、手机身份、磁贴与启动画面）
 │  ├─ Properties/Default.rd.xml  .NET Native 运行时指令（ARM Debug / 全部 Release 使用）
 │  ├─ App.xaml(.cs)              应用入口、全局样式、MailHub（多账户会话集合）；按是否已配置账户选择首屏
-│  ├─ MainPage.xaml(.cs)         邮件列表 + 文件夹/账户侧栏 + 聚合收件箱 + 垃圾邮件开关
+│  ├─ MainPage.xaml(.cs)         邮件列表 + 文件夹/账户侧栏 + 聚合收件箱 + 垃圾邮件开关 + 日历联系人导入入口
 │  ├─ MessagePage.xaml(.cs)      邮件详情（按账户选择会话）
 │  ├─ ComposePage.xaml(.cs)      写邮件 / 回复 / 转发（多账户时可选择发件账户）
 │  ├─ AccountPage.xaml(.cs)      账户管理（列表、添加、编辑、移除、Outlook OAuth 授权）
+│  ├─ DavImportPage.xaml(.cs)    WebDAV 日历与联系人导入页（地址/凭据/目标名称/进度/结果）
 │  ├─ Assets/                    磁贴、应用商店与启动画面 PNG
 │  ├─ Strings/zh-CN|en-US/Resources.resw  中英文资源字符串（同时保证 PRI 生成无警告）
 │  ├─ Common/                    ObservableObject、错误提示映射、格式化工具
-│  ├─ Models/                    MailAccount、MailFolder、UI 绑定模型
+│  ├─ Models/                    MailAccount、MailFolder、DavImportModels（导入请求/进度/结果/写入接口）、UI 绑定模型
 │  ├─ ViewModels/                MainViewModel
 │  ├─ Services/
 │  │  ├─ SocketTransport.cs      UWP StreamSocket 传输（TLS 1.2 / STARTTLS）
 │  │  ├─ MailSession.cs          会话层：登录、OAuth 令牌续期、分页、标记、删除、发送、草稿、自动重连
 │  │  ├─ MailHub.cs              按邮箱地址管理多个 MailSession
 │  │  ├─ AggregateInbox.cs       聚合收件箱：多账户合并排序、去重、分页、可选垃圾邮件、单账户失败不拖累其它账户
+│  │  ├─ WebDavImportService.cs  WebDAV 文件发现/下载/解析编排、去重与写入调用
+│  │  ├─ SystemCalendarWriter.cs UWP 平台适配：写入系统日历（按 RoamingId 更新）
+│  │  ├─ SystemContactWriter.cs  UWP 平台适配：写入应用自己的系统联系人分组（按 RemoteId 更新）
 │  │  ├─ ServerPresets.cs        服务商预设（含 Outlook / Office 365）
 │  │  ├─ OutlookOAuthSettings.cs Outlook OAuth 客户端 ID / 租户占位配置
 │  │  └─ AccountStore.cs         多账户 LocalSettings + PasswordVault 持久化（含异步包装）
@@ -64,10 +69,15 @@ PocketMail/
 │     ├─ OAuthClient.cs           OAuth 2.0 授权码 + PKCE、令牌交换/刷新、XOAUTH2 串构造
 │     ├─ MimeParser.cs / MimeHeaders.cs / MimeModels.cs  MIME 解析
 │     ├─ MimeBuilder.cs / ComposeFactory.cs              组信与回复/转发草稿
+│     ├─ WebDavClient.cs          WebDAV PROPFIND 递归发现、Multi-Status 解析、Basic 认证与重定向跟随
+│     ├─ IcsParser.cs / IcsModels.cs                    iCalendar VEVENT 解析（时区、RRULE、VALARM）
+│     ├─ VCardParser.cs / VCardModels.cs                vCard 2.1/3.0/4.0 解析（QP、折叠行、结构化字段）
 │     └─ TextUtil.cs / MailExceptions.cs                 编码、RFC 2047/2231、HTML、日期、异常
 └─ tests/ProtocolTests/          桌面端验证用控制台测试（net10.0，不参与 VS2015 解决方案）
-   ├─ Program.cs                  537 项断言
+   ├─ Program.cs                  741 项断言
    ├─ FakeImapServer.cs / FakeSmtpServer.cs  本地回环的假 IMAP / SMTP 服务器（测试与 `--serve` 界面联调共用）
+   ├─ FakeWebDavServer.cs         本地回环的假 WebDAV 服务器（PROPFIND/GET/Basic 认证/重定向）
+   ├─ WebDavTests.cs              ICS/vCard/WebDAV/导入服务单元与集成测试
    ├─ TcpTransport.cs (TestSupport.cs)       TcpClient + SslStream 传输实现
    └─ ProtocolTests.csproj         以链接方式编译 PocketMail/Protocol 等源码
 ```
@@ -147,7 +157,8 @@ PocketMail/
 - IMAP：CAPABILITY、LOGIN 失败、LIST（含中文文件夹、`\Noselect`）、SELECT / EXAMINE、FETCH 头部摘要（字面量解析、FLAGS、INTERNALDATE、日期回退）、UID FETCH 全文、STORE、MOVE、`COPY + EXPUNGE` 回退路径、UID EXPUNGE、APPEND、ID（网易要求）、STARTTLS、隐式 TLS、LOGOUT；
 - `MailSession` 端到端：登录、文件夹映射与排序、60 封邮件分页（25/25/10）、全文、已读/星标、删除到已删除及永久删除、带密送与两个附件的发送及 SMTP 字节校验、已发送副本、失败不落副本、草稿、断线后读操作自动重连、STARTTLS 模式下的完整收发；
 - OAuth 2.0 / XOAUTH2：PKCE（RFC 7636 测试向量）、XOAUTH2 初始响应、授权 URL、重定向解析（state 校验与错误）、令牌交换/刷新/错误映射（假 `HttpMessageHandler`）、`MailAccount` OAuth 选项、IMAP XOAUTH2（SASL-IR 与两步式、错误令牌）、SMTP XOAUTH2（成功/错误/未提供机制）、`MailSession` 过期令牌自动刷新与 `AccountUpdated`、`LogoutAsync`；
-- 多账户与聚合：`MailHub` 多会话登录/查找/移除；`AggregateInboxService` 多账户合并排序、分页（`HasMore`）、去重、可选垃圾邮件开关、单账户失败不影响其它账户结果。
+- 多账户与聚合：`MailHub` 多会话登录/查找/移除；`AggregateInboxService` 多账户合并排序、分页（`HasMore`）、去重、可选垃圾邮件开关、单账户失败不影响其它账户结果；
+- WebDAV 日历与联系人导入：iCalendar 解析（UTC/TZID+VTIMEZONE/浮动时间、全天日期、DURATION、RRULE 常用规则、VALARM、与会者、状态/隐私/透明）、vCard 2.1/3.0/4.0（N/FN/ORG/ADR/TEL/EMAIL/URL/BDAY、引号打印编码、折叠行、多卡文件、GBK）；WebDAV Multi-Status 解析与相对/绝对 href 解码；假 WebDAV 服务器上的真实 HTTP 集成测试（递归 Depth:1 PROPFIND、Basic 认证、重定向保留方法与认证头、401/404、最大资源限制、独立/共享目录、直接文件 URL、空目录、重复 UID 去重、写入器异常/部分失败汇总、参数校验与取消）。
 
 运行方式（需要 .NET 10 SDK，仅用于测试，与 VS2015 无关）：
 
@@ -157,18 +168,19 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj -c Release
 # 可传入名称子串只跑某一组： dotnet run --project tests\ProtocolTests -c Release -- ImapClient
 ```
 
-当前结果：**537 项检查全部通过**（`TOTAL: 537 passed, 0 failed`）。
+当前结果：**741 项检查全部通过**（`TOTAL: 741 passed, 0 failed`）。
 
 **配合假服务器在本机联调真实 UWP 界面：**
 
 ```powershell
-# 在后台启动假 IMAP（14300）与假 SMTP（25250），预置收件箱 5 封、已发送、草稿、以及 1 封垃圾邮件示例
+# 在后台启动假 IMAP（14300）、假 SMTP（25250）与假 WebDAV（14380），
+# 预置收件箱 5 封、已发送、草稿、1 封垃圾邮件示例，以及 /dav/cal 与 /dav/card 下的示例 .ics/.vcf
 tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14300 25250
-# 可再启动一个不同账号/端口的假服务器用于多账户联调（参数：imap 端口、smtp 端口、用户名、密码）
-tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14301 25251 second@example.com password123
+# 可再启动一个不同账号/端口的假服务器用于多账户联调（参数：imap 端口、smtp 端口、用户名、密码、dav 端口）
+tests\ProtocolTests\bin\Release\net10.0\ProtocolTests.exe --serve 14301 25251 second@example.com password123 14381
 ```
 
-在账户页手动配置 127.0.0.1:14300 / 25250（不加密）即可完成登录、收件箱、读信、回复、发送、草稿、删除等流程；要验证多账户与聚合收件箱，再在账户设置中「＋ 添加新账户」添加第二个账户（127.0.0.1:14301 / 25251）。
+在账户页手动配置 127.0.0.1:14300 / 25250（不加密）即可完成登录、收件箱、读信、回复、发送、草稿、删除等流程；要验证多账户与聚合收件箱，再在账户设置中「＋ 添加新账户」添加第二个账户（127.0.0.1:14301 / 25251）。要联调日历/联系人导入：侧栏打开「日历与联系人导入」，填写 WebDAV 地址 `http://127.0.0.1:14380/dav/`（或分别填写 `/dav/cal/` 与 `/dav/card/`），用户名 `davuser`、密码 `davpass`。
 
 如果**不通过 VS2015 调试**、而是用 `Add-AppxPackage -Register` 直接运行本地 x86 构建（如 `dotnet`/MSBuild 的 `bin\x86\Debug\AppxManifest.xml` 布局注册）连接本机回环假服务器，需要先给包添加回环豁免（测试后移除）：
 
@@ -201,6 +213,11 @@ cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=pocketmail.mail_2n7kbm4x0d6ng
     - 勾选侧栏底部「聚合时包含垃圾邮件」：聚合列表刷新为 12 行，两个账户各多出 1 封「限时优惠（垃圾邮件示例）」；切到某账户的「垃圾邮件」文件夹只显示该账户的垃圾邮件，再切回「聚合收件箱」恢复包含垃圾邮件的聚合视图；
     - 从聚合列表打开「欢迎使用轻邮」进入详情页（正文、回复按钮正常）→ 点「回复」进入写信页：存在多个账户时显示发件人下拉框，默认选中该邮件所属的「第二账户 <second@example.com>」，发件人行显示「发件人：第二账户 <second@example.com>」；切换下拉框到「主账户 <user@example.com>」后发件人行同步更新；
     - 测试后已停止假服务器并清除本机注册的测试应用数据（本机 `PocketMail` 包已注销、回环豁免已移除）。
+  - **WebDAV 日历与联系人导入 UI + 系统存储验证（本地 x86 + 假 WebDAV 服务器，UIA 自动化）**：
+    - 使用 `--serve` 启动假 IMAP/SMTP/WebDAV，登录后从侧栏进入「日历与联系人导入」，填写 `http://127.0.0.1:14380/dav/`、`davuser`/`davpass` 并点击「开始导入」；页面显示「导入完成」与统计摘要。
+    - 首次运行发现：日历成功写入 3 个日程，但联系人返回 `E_ACCESSDENIED`。原因是 `ContactStoreAccessType.AllContactsReadWrite` 仅对微软特批应用开放；已改为 `AppContactsReadWrite`（写入应用自己的联系人分组，并设置 `OtherAppReadAccess=Full` 让系统可见）。修正后第二次导入：日历按 RoamingId 更新 3 个已有日程（新增 0、更新 3），联系人新增 2 位（`.vcf` 2 个文件、2 位联系人、失败 0）。
+    - 通过 Windows Runtime 查询系统存储确认：系统日历中存在「轻邮导入」日历及 3 个日程（标题、开始时间、时长、地点、RoamingId 均正确，包含全天日程与子目录日程）；系统联系人中存在「轻邮导入」分组及 2 位联系人（姓名、公司、电话、邮箱、RemoteId 正确，含子目录 vCard）。
+    - 测试后已删除系统日历/联系人分组中的「轻邮导入」测试数据，注销本机包并移除回环豁免、停止假服务器。**新功能尚未在 Lumia 950 真机上点测**（ARM 构建已编译通过）。
 - 新版 MSBuild（VS2026 / MSBuild 18）仍可构建本工程：`Debug|x86`、`Debug|x64` 编译、清单校验、PRI 生成与 `.appx` 打包全部成功（0 警告 0 错误）。`Debug|ARM` 在 MSBuild 18 上只差最后打包一步（新版打包工具要求目标 SDK ≤ 22621 才能打 ARM 包），代码与 XAML 编译正常。
 - **VS2015 / SDK 14393 API 兼容性**：`ContentDialog.CloseButtonText` 与 `ContentDialog.DefaultButton` 属于后续 SDK 才加入的 `IContentDialog2`，Windows 10 SDK 14393 的元数据中并不存在（VS2015 编译会报 CS1061）。应用内所有对话框已改用 14393 就已提供的 `PrimaryButtonText` / `SecondaryButtonText`。在 VS2015 的 `Debug|ARM` 实际编译反馈中，除 4 处 `CloseButtonText` 外没有其它 C# 或 XAML 错误，该问题已修复。
 - **首屏卡死加固（针对真机“首屏偶尔卡死、多次重启恢复”）**：
@@ -248,7 +265,7 @@ cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=pocketmail.mail_2n7kbm4x0d6ng
   - `ui-automation-helpers.ps1`：加载、函数/原生类型齐全、无对话框时不抛异常；
   - Skill 完整性：`SKILL.md` frontmatter 与引用路径存在、全部 `.ps1` 带 BOM、模板替换 token 后 XML/JSON 合法、csproj 模板 `Debug|ARM` 使用 .NET Native、`Debug|x86` 不使用、模板不含本次会话的真实 PIN/IP/cookie 文件名。
   - 运行方式（Windows PowerShell 5.1）：`powershell -NoProfile -ExecutionPolicy Bypass -File .opencode\skills\w10m-uwp-dev\tests\Invoke-SkillTests.ps1`（加 `-Filter portal` 等可只跑子集）；本机结果：**15 passed, 0 failed, 0 skipped**。
-  - GitHub Actions：`.github/workflows/skill-tests.yml` 在 `windows-latest` 上每次 push / PR 运行同一套 skill 单元测试，并运行 `tests/ProtocolTests` 协议测试（当前 537 项断言）。
+  - GitHub Actions：`.github/workflows/skill-tests.yml` 在 `windows-latest` 上每次 push / PR 运行同一套 skill 单元测试，并运行 `tests/ProtocolTests` 协议测试（当前 741 项断言）。
 - **使用方式**：新开 w10m / VS2015 UWP 任务时直接说需求即可触发该 skill（或让 AI “读取 w10m-uwp-dev skill”）；第一步运行 `scripts/probe-environment.ps1`，之后严格按 `references/workflow.md` 的阶段门推进。
 - **本仓库内的脚本验证记录**（Windows PowerShell 5.1 实跑）：`probe-environment.ps1` 语法解析通过、运行 0 FAIL；`build-vs2015.ps1` 用 VS2015 构建 `Debug|x86`（`-Rebuild`，仅剩预期的 APPX0101 签名错误）与 `Debug|ARM`（.NET Native，仅 APPX0101），并用现代 MSBuild 18 构建 `Debug|x86`（0 警告 0 错误）；`ensure-utf8-bom.ps1 -Check` 通过；`ui-automation-helpers.ps1` 可正常加载；`device-portal.ps1` 在手机当前不可达时返回明确错误与退出码 1。另外记录了 CLI 增量构建遗留 `MakeAppx` 映射错误时用 `-Rebuild` 复现稳定结果的注意事项。
 
@@ -265,6 +282,8 @@ cmd /c "CheckNetIsolation.exe LoopbackExempt -a -n=pocketmail.mail_2n7kbm4x0d6ng
 - 大附件会整体载入内存；发送/保存超大附件可能受手机内存限制。
 - HTML 超过约 150 万字符时退回纯文本显示（`WebView.NavigateToString` 有大小限制）。
 - 真机上已验证 ARM 构建（.NET Native）通过调试器和 Device Portal 普通方式都能启动并稳定运行；但受限于无法远程操作手机屏幕，尚未在真机上实际填写服务商授权码完成登录/收发，附件选择/保存（`FileOpenPicker` / `FileSavePicker`）、系统返回键、真实服务商的 SSL/TLS 登录等也未逐项点测。`Debug|ARM` 首次生成需 1–2 分钟（.NET Native）。
+- WebDAV 导入当前仅支持 HTTP Basic 认证；不支持 Digest/NTLM/OAuth、客户端证书、CalDAV/CardDAV 自动发现（`.well-known` / principal 发现）或非 WebDAV 的 CalDAV REPORT 查询，需要填写实际存放 `.ics`/`.vcf` 的 WebDAV 目录或文件地址。发现采用递归 `PROPFIND Depth: 1`，默认限制 2000 个文件、集合深度 8、单文件 5 MB，嵌套集合请求失败会被跳过并记录到摘要。
+- 日历/联系人导入只解析 `VCALENDAR` 中的 `VEVENT` 与 vCard 联系人；忽略 `VTODO`/`VJOURNAL`、附件、头像/`PHOTO`、`GEO`、自定义 X- 属性。iCalendar 重复规则支持常用 `DAILY/WEEKLY/MONTHLY/YEARLY`、`INTERVAL`、`COUNT`、`UNTIL`、`BYDAY`、`BYMONTHDAY`、`BYMONTH`，但不支持 `EXDATE`、`RDATE`、`BYSETPOS`、每月最后一个工作日等复杂规则；`RECURRENCE-ID` 覆盖项会作为独立日程导入。Windows 10 Mobile 上联系人分组使用 `AppContactsReadWrite` + `OtherAppReadAccess=Full`，其他应用/系统人脉的可见性由系统策略决定；新导入功能已在本地 x86 上验证真实系统存储，尚未在 Lumia 真机上验证。
 
 ## Git
 

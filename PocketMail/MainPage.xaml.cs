@@ -272,6 +272,12 @@ namespace PocketMail
             Frame.Navigate(typeof(AccountPage));
         }
 
+        private void OnDavImportClick(object sender, RoutedEventArgs e)
+        {
+            FolderSplitView.IsPaneOpen = false;
+            Frame.Navigate(typeof(DavImportPage));
+        }
+
         private void OnBackRequested(object sender, BackRequestedEventArgs e)
         {
             if (FolderSplitView.IsPaneOpen)

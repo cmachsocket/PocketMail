@@ -60,6 +60,12 @@ namespace PocketMail.Tests
             await Run("MailSession OAuth refresh & logout", TestMailSessionOAuth).ConfigureAwait(false);
             await Run("MailHub multi-account", TestMailHub).ConfigureAwait(false);
             await Run("Aggregate inbox", TestAggregateInbox).ConfigureAwait(false);
+            await Run("iCalendar parser", WebDavTests.TestIcsParser).ConfigureAwait(false);
+            await Run("vCard parser", WebDavTests.TestVCardParser).ConfigureAwait(false);
+            await Run("WebDAV Multi-Status parsing", WebDavTests.TestWebDavParsing).ConfigureAwait(false);
+            await Run("WebDAV client (fake server)", WebDavTests.TestWebDavClientIntegration).ConfigureAwait(false);
+            await Run("WebDAV import service (fake server)", WebDavTests.TestWebDavImportServiceIntegration).ConfigureAwait(false);
+            await Run("WebDAV import identity", WebDavTests.TestImportIdentity).ConfigureAwait(false);
 
             Console.WriteLine();
             Console.WriteLine("TOTAL: " + Check.Passed + " passed, " + Check.Failed + " failed");
@@ -82,8 +88,10 @@ namespace PocketMail.Tests
             int smtpPort = args.Length > 2 ? int.Parse(args[2], CultureInfo.InvariantCulture) : 25250;
             string user = args.Length > 3 ? args[3] : "user@example.com";
             string password = args.Length > 4 ? args[4] : "password123";
+            int davPort = args.Length > 5 ? int.Parse(args[5], CultureInfo.InvariantCulture) : 14380;
             var imap = new FakeImapServer(new FakeImapServer.ServerOptions { User = user, Password = password }).Start(imapPort);
             var smtp = new FakeSmtpServer(new FakeSmtpServer.ServerOptions { User = user, Password = password }).Start(smtpPort);
+            var dav = new FakeWebDavServer(new FakeWebDavServer.ServerOptions { UserName = "davuser", Password = "davpass" }, davPort);
             imap.AddDefaultBoxes();
             DateTimeOffset now = DateTimeOffset.Now;
             imap.AddMessage("INBOX", TestMessages.Simple("张伟", "zhangwei@example.com", "欢迎使用轻邮", "你好！\r\n\r\n这是一封用于界面测试的示例邮件。\r\n第二行内容。\r\n\r\n—— 张伟", now.AddMinutes(-5)), null, now.AddMinutes(-5));
@@ -94,7 +102,15 @@ namespace PocketMail.Tests
             imap.AddMessage("Sent", TestMessages.Simple("我", "user@example.com", "已发送的测试邮件", "发送副本内容。", now.AddHours(-1)), new[] { "\\Seen" }, now.AddHours(-1));
             imap.AddMessage("Drafts", TestMessages.Simple("我", "user@example.com", "草稿：尚未完成", "草稿正文。", now.AddHours(-3)), new[] { "\\Draft" }, now.AddHours(-3));
             imap.AddMessage("Junk", TestMessages.Simple("优惠活动", "promo@example.com", "限时优惠（垃圾邮件示例）", "这是一封位于垃圾邮件文件夹中的示例邮件，用于测试「聚合时包含垃圾邮件」开关。", now.AddMinutes(-30)), null, now.AddMinutes(-30));
-            Console.WriteLine("SERVING imap=" + imap.Port + " smtp=" + smtp.Port + " user=" + user + " password=" + password);
+
+            const string sampleCalendar = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//PocketMail Demo//EN\r\nBEGIN:VEVENT\r\nUID:pocketmail-demo-event-1\r\nDTSTAMP:20270101T000000Z\r\nDTSTART:20270901T020000Z\r\nDTEND:20270901T030000Z\r\nSUMMARY:轻邮项目评审\r\nDESCRIPTION:用于 WebDAV 界面联调的示例日程。\r\nLOCATION:会议室 A\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:提醒\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:pocketmail-demo-event-2\r\nDTSTART;VALUE=DATE:20270910\r\nDTEND;VALUE=DATE:20270911\r\nSUMMARY:示例全天日程\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+            dav.AddFile("/dav/cal/event1.ics", sampleCalendar, null);
+            dav.AddFile("/dav/cal/sub/event2.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:pocketmail-demo-event-3\r\nDTSTART:20270915T060000Z\r\nDURATION:PT45M\r\nSUMMARY:子目录中的日程\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", null);
+            dav.AddFile("/dav/card/alice.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:pocketmail-demo-contact-1\r\nFN:爱丽丝\r\nN:爱;丽;丝;;\r\nORG:轻邮测试公司;测试部\r\nTITLE:测试联系人\r\nTEL;TYPE=CELL:13800138000\r\nEMAIL;TYPE=WORK:alice@example.com\r\nEND:VCARD\r\n", null);
+            dav.AddFile("/dav/card/sub/bob.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:pocketmail-demo-contact-2\r\nFN:鲍勃\r\nN:鲍;勃;;;\r\nEMAIL;TYPE=INTERNET:bob@example.com\r\nEND:VCARD\r\n", null);
+
+            Console.WriteLine("SERVING imap=" + imap.Port + " smtp=" + smtp.Port + " dav=" + dav.Port +
+                              " user=" + user + " password=" + password + " davuser=davuser davpass=davpass");
             Console.Out.Flush();
             await Task.Delay(-1).ConfigureAwait(false);
             return 0;

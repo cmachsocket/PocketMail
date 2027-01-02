@@ -127,6 +127,14 @@
                             <CheckBox x:Name="IncludeJunkCheckBox" Content="聚合时包含垃圾邮件" FontSize="14" Margin="8,4,0,2"
                                       MinWidth="0" Click="OnIncludeJunkClick"
                                       AutomationProperties.Name="聚合时包含垃圾邮件" />
+                            <Button x:Name="DavImportButton" Click="OnDavImportClick" Background="Transparent"
+                                    BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10"
+                                    AutomationProperties.Name="日历与联系人导入">
+                                <StackPanel Orientation="Horizontal">
+                                    <FontIcon Glyph="&#xE787;" FontSize="16" />
+                                    <TextBlock Text="日历与联系人导入" FontSize="15" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                             <Button x:Name="AccountButton" Click="OnAccountClick" Background="Transparent"
                                     BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10">
                                 <StackPanel Orientation="Horizontal">

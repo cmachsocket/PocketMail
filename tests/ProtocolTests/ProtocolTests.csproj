@@ -17,8 +17,10 @@
   -->
   <ItemGroup>
     <Compile Include="..\..\PocketMail\Protocol\*.cs" Link="Protocol\%(Filename)%(Extension)" />
+    <Compile Include="..\..\PocketMail\Models\DavImportModels.cs" Link="Models\DavImportModels.cs" />
     <Compile Include="..\..\PocketMail\Models\MailAccount.cs" Link="Models\MailAccount.cs" />
     <Compile Include="..\..\PocketMail\Models\MailFolder.cs" Link="Models\MailFolder.cs" />
+    <Compile Include="..\..\PocketMail\Services\WebDavImportService.cs" Link="Services\WebDavImportService.cs" />
     <Compile Include="..\..\PocketMail\Services\MailSession.cs" Link="Services\MailSession.cs" />
     <Compile Include="..\..\PocketMail\Services\MailHub.cs" Link="Services\MailHub.cs" />
     <Compile Include="..\..\PocketMail\Services\AggregateInbox.cs" Link="Services\AggregateInbox.cs" />

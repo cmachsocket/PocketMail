@@ -18,6 +18,9 @@ namespace PocketMail.Common
 
             if (ex is OperationCanceledException) return "操作已取消。";
 
+            WebDavException dav = ex as WebDavException;
+            if (dav != null) return dav.Message;
+
             MailTimeoutException timeout = ex as MailTimeoutException;
             if (timeout != null)
                 return "连接超时：" + timeout.Message + " 请检查网络连接后重试。";

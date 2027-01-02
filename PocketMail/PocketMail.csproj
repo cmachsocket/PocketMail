@@ -109,17 +109,21 @@
     <Compile Include="App.xaml.cs" />
     <Compile Include="AccountPage.xaml.cs" />
     <Compile Include="ComposePage.xaml.cs" />
+    <Compile Include="DavImportPage.xaml.cs" />
     <Compile Include="MainPage.xaml.cs" />
     <Compile Include="MessagePage.xaml.cs" />
     <Compile Include="Common\ErrorText.cs" />
     <Compile Include="Common\ObservableObject.cs" />
     <Compile Include="Common\UiFormat.cs" />
+    <Compile Include="Models\DavImportModels.cs" />
     <Compile Include="Models\MailAccount.cs" />
     <Compile Include="Models\MailFolder.cs" />
     <Compile Include="Models\UiModels.cs" />
     <Compile Include="Protocol\BufferedTransport.cs" />
     <Compile Include="Protocol\ComposeFactory.cs" />
     <Compile Include="Protocol\IMailTransport.cs" />
+    <Compile Include="Protocol\IcsModels.cs" />
+    <Compile Include="Protocol\IcsParser.cs" />
     <Compile Include="Protocol\ImapClient.cs" />
     <Compile Include="Protocol\ImapModels.cs" />
     <Compile Include="Protocol\ImapUtf7.cs" />
@@ -131,6 +135,9 @@
     <Compile Include="Protocol\MimeParser.cs" />
     <Compile Include="Protocol\SmtpClient.cs" />
     <Compile Include="Protocol\TextUtil.cs" />
+    <Compile Include="Protocol\VCardModels.cs" />
+    <Compile Include="Protocol\VCardParser.cs" />
+    <Compile Include="Protocol\WebDavClient.cs" />
     <Compile Include="Services\AccountStore.cs" />
     <Compile Include="Services\AggregateInbox.cs" />
     <Compile Include="Services\MailHub.cs" />
@@ -138,6 +145,9 @@
     <Compile Include="Services\OutlookOAuthSettings.cs" />
     <Compile Include="Services\ServerPresets.cs" />
     <Compile Include="Services\SocketTransport.cs" />
+    <Compile Include="Services\SystemCalendarWriter.cs" />
+    <Compile Include="Services\SystemContactWriter.cs" />
+    <Compile Include="Services\WebDavImportService.cs" />
     <Compile Include="ViewModels\MainViewModel.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
@@ -152,6 +162,10 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="ComposePage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="DavImportPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>

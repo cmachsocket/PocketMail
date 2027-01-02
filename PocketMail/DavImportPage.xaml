@@ -1,0 +1,108 @@
+﻿<Page
+    x:Class="PocketMail.DavImportPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Style="{StaticResource HeaderBarStyle}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" x:Name="BackButton" Style="{StaticResource HeaderGlyphButtonStyle}" Content="&#xE72B;"
+                    Click="OnBackClick" AutomationProperties.Name="返回" />
+            <TextBlock Grid.Column="1" Style="{StaticResource HeaderTitleStyle}" Text="日历与联系人导入" />
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" x:Name="FormScroll" VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="20,10,20,30" MaxWidth="560" HorizontalAlignment="Stretch">
+                <TextBlock FontSize="13" TextWrapping="Wrap" Margin="0,4,0,6"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="通过 WebDAV 从服务器读取 .ics 日历文件和 .vcf 联系人文件，并写入系统日历与「人脉」联系人中。" />
+
+                <TextBlock Text="WebDAV 服务器地址" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="ServerUrlBox" PlaceholderText="https://example.com/dav/" InputScope="Url"
+                         TextWrapping="NoWrap" AcceptsReturn="False"
+                         AutomationProperties.Name="WebDAV 服务器地址" />
+
+                <TextBlock Text="用户名（可选）" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="UserNameBox" PlaceholderText="WebDAV 登录用户名"
+                         TextWrapping="NoWrap" AcceptsReturn="False"
+                         AutomationProperties.Name="WebDAV 用户名" />
+
+                <TextBlock Text="密码 / 应用密码" Style="{StaticResource FieldLabelStyle}" />
+                <PasswordBox x:Name="PasswordInput" PlaceholderText="WebDAV 登录密码或应用密码"
+                             AutomationProperties.Name="WebDAV 密码" />
+                <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="密码仅用于本次导入，不会保存到设备。使用 Nextcloud 等服务时建议填写应用专用密码。" />
+
+                <CheckBox x:Name="SeparateUrlCheckBox" Content="日历和联系人位于不同目录（可选）" Margin="0,12,0,0"
+                          Checked="OnSeparateUrlChanged" Unchecked="OnSeparateUrlChanged"
+                          AutomationProperties.Name="分别指定目录" />
+                <StackPanel x:Name="SeparateUrlPanel" Visibility="Collapsed">
+                    <TextBlock Text="日历目录地址（.ics 所在 WebDAV 目录或文件）" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox x:Name="CalendarUrlBox" PlaceholderText="https://example.com/dav/calendars/me/"
+                             InputScope="Url" TextWrapping="NoWrap" AcceptsReturn="False"
+                             AutomationProperties.Name="日历 WebDAV 地址" />
+                    <TextBlock Text="联系人目录地址（.vcf 所在 WebDAV 目录或文件）" Style="{StaticResource FieldLabelStyle}" />
+                    <TextBox x:Name="ContactsUrlBox" PlaceholderText="https://example.com/dav/addressbooks/me/"
+                             InputScope="Url" TextWrapping="NoWrap" AcceptsReturn="False"
+                             AutomationProperties.Name="联系人 WebDAV 地址" />
+                </StackPanel>
+
+                <CheckBox x:Name="ImportCalendarCheckBox" Content="导入日历日程（.ics）" IsChecked="True" Margin="0,14,0,0"
+                          AutomationProperties.Name="导入日历日程" />
+                <CheckBox x:Name="ImportContactsCheckBox" Content="导入联系人（.vcf）" IsChecked="True" Margin="0,2,0,0"
+                          AutomationProperties.Name="导入联系人" />
+
+                <TextBlock Text="写入系统日历的日历名称" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="CalendarNameBox" PlaceholderText="轻邮导入"
+                         TextWrapping="NoWrap" AcceptsReturn="False"
+                         AutomationProperties.Name="日历名称" />
+
+                <TextBlock Text="写入系统联系人的分组名称" Style="{StaticResource FieldLabelStyle}" />
+                <TextBox x:Name="ContactListNameBox" PlaceholderText="轻邮导入"
+                         TextWrapping="NoWrap" AcceptsReturn="False"
+                         AutomationProperties.Name="联系人分组名称" />
+
+                <!-- Inline error -->
+                <Border x:Name="ErrorPanel" Visibility="Collapsed" CornerRadius="6" Padding="12,10" Margin="0,14,0,0"
+                        Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
+                    <TextBlock x:Name="ErrorTextBlock" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
+                </Border>
+
+                <Button x:Name="ImportButton" Click="OnImportClick" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" Margin="0,18,0,0" Padding="0,10"
+                        BorderThickness="0" Foreground="White"
+                        Background="{ThemeResource SystemControlBackgroundAccentBrush}" Content="开始导入"
+                        AutomationProperties.Name="开始导入" />
+
+                <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Orientation="Horizontal" Margin="0,12,0,0">
+                    <ProgressRing x:Name="ImportProgressRing" IsActive="False" Width="24" Height="24" />
+                    <TextBlock x:Name="ProgressText" Text="正在连接 WebDAV 服务器…" Margin="10,0,0,0"
+                               VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}" />
+                </StackPanel>
+
+                <!-- Result summary -->
+                <Border x:Name="ResultPanel" Visibility="Collapsed" CornerRadius="6" Padding="12,10" Margin="0,14,0,0"
+                        Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}">
+                    <TextBlock x:Name="ResultTextBlock" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}" />
+                </Border>
+
+                <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,16,0,0"
+                           Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                           Text="说明：需要首次运行时允许应用访问日历和联系人。重复导入同一日程或联系人时会按服务器上的 UID 更新已有条目，而不是重复创建。复杂重复规则（例如排除日期 EXDATE、每月最后一天）可能无法完整还原。" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>
