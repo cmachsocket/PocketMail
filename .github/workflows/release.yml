@@ -1,8 +1,8 @@
 name: Release W10M ARM
 
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
